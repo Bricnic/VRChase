@@ -8,6 +8,7 @@ import { createTrapAudio, createTrapView } from './trap-view.js';
 import { createHunterModel, createMitten } from './hunter-model.js';
 import { buildArena } from './mine-environment.js';
 import { disposeModel } from './model-kit.js';
+import { createFlailDetector } from './flail.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -28,7 +29,8 @@ function readThumbstick(session, hand) {
   return [deadzone(axes[offset]), deadzone(axes[offset + 1])];
 }
 
-export function createHunterView(container, level, tuning, id, { avatar, onMove, onStats, onSession, onInteract, onDrop, onCue }) {
+export function createHunterView(container, level, tuning, id,
+  { avatar, onMove, onStats, onSession, onInteract, onDrop, onFlail = () => {}, onCue }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -61,6 +63,8 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
   const updateTraps = createTrapView(scene);
   const trapAudio = createTrapAudio();
   const heardTraps = new Set();
+  const flail = createFlailDetector(onFlail);
+  let lastBark = -1;
   const chaseInput = createChaseInput({ onInteract, onDrop });
   const remote = new Map();
   const keys = new Set();
@@ -95,7 +99,12 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
   resize();
   const controlKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   const keyDown = event => {
-    if (event.target instanceof HTMLInputElement || !controlKeys.has(event.code)) return;
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.code === 'KeyF' && !session && !event.repeat) {
+      onFlail();
+      return;
+    }
+    if (!controlKeys.has(event.code)) return;
     event.preventDefault();
     if (!event.repeat) trapAudio.unlock();
     keys.add(event.code);
@@ -108,21 +117,31 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
 
   function receive(snapshot) {
     const chase = snapshot.chase;
-    chaseScene.update(chase);
+    chaseScene.update(chase, snapshot.tick);
     coldEffects.update(chase ?? null);
     updateTraps(snapshot);
     const nextRound = chase?.round.id ?? 0;
-    if (nextRound !== roundId) heardTraps.clear();
+    if (nextRound !== roundId) {
+      heardTraps.clear();
+      lastBark = -1;
+    }
+    const own = snapshot.players.find(player => player.id === id);
+    const bark = chase?.bark;
+    if (own && bark && bark.tick !== lastBark && snapshot.tick - bark.tick < 0.6 * chase.tickHz &&
+        Math.hypot(own.x - bark.x, own.z - bark.z) < 11) {
+      trapAudio.play('dog');
+      lastBark = bark.tick;
+    }
     preparing = chase?.round.phase === 'setup';
     let text = chase ? chaseCue(chase, id) : '';
     if (preparing) text = 'The Dungeon Master is placing traps.';
     else if (chase?.cold?.collapsed?.includes(id)) text = 'Collapsed from cold. Returning to entry…';
     else if (chase?.cold && chase.round.phase === 'live' && !chase.respawning.includes(id)) {
-      const own = snapshot.players.find(player => player.id === id);
-      const { treasure, cold } = chase;
+      const { treasures, cold } = chase;
       let action = coldCue(chase, id);
-      if (treasure.carrierId === id) action = 'Carry the gem to the cyan exit.';
-      if (treasure.mode === 'ground' && own && Math.hypot(own.x - treasure.x, own.z - treasure.z) <= 1.25) {
+      if (treasures.some(treasure => treasure.carrierId === id)) action = 'Carry the gem to the cyan exit.';
+      if (own && treasures.some(treasure => treasure.mode === 'ground' &&
+          Math.hypot(own.x - treasure.x, own.z - treasure.z) <= 1.25)) {
         action = 'Pull the trigger or press E to take the gem.';
       }
       let recentTrap;
@@ -137,6 +156,11 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
       if (own?.speedFactor < 1) action = 'Snared! Movement slowed.';
       else if (recentTrap === 'alarm') action = 'Alarm tripped! Your position was revealed.';
       else if (recentTrap === 'snare') action = 'Snare released.';
+      else if (chase.injuries[id]) action = `Skeleton hits ${chase.injuries[id]}/3. Swing to knock it back.`;
+      else if (own && chase.monsters.some(actor => actor.kind !== 'brute' &&
+          Math.hypot(actor.x - own.x, actor.z - own.z) < 2)) {
+        action = session ? 'Swing your arms to fend it off.' : 'Press F to fend it off.';
+      }
       const heat = cold.heat[id];
       text = Number.isFinite(heat) ? `Heat ${Math.round(heat)}% · ${action}` : action;
     }
@@ -232,6 +256,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
     if (position) {
       const input = controls(dt, frame);
       const canWalk = !preparing && !caught && !teleport;
+      if (canWalk && session) flail.sample(time, frame, session, renderer.xr.getReferenceSpace());
       if (canWalk && time - lastSent >= 1000 / tuning.tickHz) {
         lastSent = time;
         onMove({ ...input, seq: ++seq });
@@ -292,6 +317,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
       requested.addEventListener('end', () => {
         requested.removeEventListener('visibilitychange', visibilityChanged);
         chaseInput.setSession(null);
+        flail.reset();
         session = null;
         pitch = 0;
         chaseScene.setCue('');

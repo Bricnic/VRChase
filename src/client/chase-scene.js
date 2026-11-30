@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { createBruteModel, createTreasureModels } from './chase-models.js';
+import { createDogModel, createSkeletonModel } from './monster-models.js';
+import { disposeModel } from './model-kit.js';
 
 export function createChaseScene(scene, camera, playerId) {
-  const { chest, lid, gem: treasure } = createTreasureModels();
-  const monster = createBruteModel();
-  const brute = monster.root;
+  const chests = new Map();
+  const monsters = new Map();
+  const factories = { brute: createBruteModel, dog: createDogModel, skeleton: createSkeletonModel };
+  const clock = { tick: 0, hz: 20, bark: null };
   const extraction = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 32),
     new THREE.MeshBasicMaterial({ color: 0x5deed6, side: THREE.DoubleSide }));
   extraction.rotation.x = -Math.PI / 2;
   const flag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.16),
     new THREE.MeshBasicMaterial({ color: 0x5deed6 }));
-  scene.add(chest, treasure, brute, extraction, flag);
-  for (const item of [chest, treasure, brute, extraction, flag]) item.visible = false;
+  scene.add(extraction, flag);
+  extraction.visible = flag.visible = false;
 
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -32,8 +35,6 @@ export function createChaseScene(scene, camera, playerId) {
   cover.visible = false;
   camera.add(cover);
   let lastText = '';
-  let bruteTarget = null;
-  let lidAngle = 0;
 
   function setCue(text) {
     cue.visible = Boolean(text);
@@ -50,36 +51,71 @@ export function createChaseScene(scene, camera, playerId) {
     texture.needsUpdate = true;
   }
 
-  function update(chase) {
+  function update(chase, tick) {
     if (!chase) return;
-    const { treasure: loot, round, exit, treasureAnchor: anchor } = chase;
+    const { round, exit } = chase;
     const visible = round.phase !== 'lobby';
-    const atChest = loot.mode === 'ground' && Math.hypot(loot.x - anchor.x, loot.z - anchor.z) <= 0.04;
-    chest.visible = visible;
-    chest.position.set(anchor.x, 0, anchor.z);
-    lidAngle = visible ? (atChest ? 1.13 : 0.94) : 0;
-    treasure.visible = visible && (loot.mode === 'ground' ||
-      (loot.mode === 'carried' && loot.carrierId !== playerId));
-    treasure.position.set(loot.x, atChest ? 0.95 : loot.mode === 'carried' ? 1.04 : 0.36, loot.z);
+    for (const loot of chase.treasures) {
+      let model = chests.get(loot.id);
+      if (!model) {
+        model = createTreasureModels(loot.id);
+        chests.set(loot.id, model);
+        scene.add(model.chest, model.gem);
+      }
+      const { chest, gem } = model;
+      const atChest = loot.mode === 'ground' && Math.hypot(loot.x - loot.anchor.x, loot.z - loot.anchor.z) <= 0.04;
+      chest.visible = visible;
+      chest.position.set(loot.anchor.x, 0, loot.anchor.z);
+      model.lidAngle = visible ? (atChest ? 1.13 : 0.94) : 0;
+      gem.visible = visible && (loot.mode === 'ground' ||
+        (loot.mode === 'carried' && loot.carrierId !== playerId));
+      gem.position.set(loot.x, atChest ? 0.95 : loot.mode === 'carried' ? 1.04 : 0.36, loot.z);
+    }
     extraction.visible = flag.visible = visible;
     extraction.position.set(exit.x, 0.012, exit.z);
     extraction.scale.setScalar(exit.radius);
     flag.position.set(exit.x, 0.95, exit.z + exit.radius);
-    if (chase.brute && !brute.visible) brute.position.set(chase.brute.x, 0, chase.brute.z);
-    brute.visible = Boolean(chase.brute);
-    bruteTarget = chase.brute;
+    clock.tick = tick;
+    clock.hz = chase.tickHz;
+    clock.bark = chase.bark;
+    const seen = new Set();
+    for (const target of chase.monsters) {
+      seen.add(target.id);
+      let model = monsters.get(target.id);
+      if (!model) {
+        model = factories[target.kind]();
+        model.root.position.set(target.x, 0, target.z);
+        scene.add(model.root);
+        monsters.set(target.id, model);
+      }
+      model.target = target;
+    }
+    for (const [id, model] of monsters) {
+      if (seen.has(id)) continue;
+      disposeModel(model.root);
+      monsters.delete(id);
+    }
   }
 
   function frame(time, dt, blackout) {
-    treasure.rotation.y = time / 1300;
-    lid.rotation.x += (lidAngle - lid.rotation.x) * Math.min(1, dt * 7);
-    if (bruteTarget) {
+    for (const { gem, lid, lidAngle } of chests.values()) {
+      gem.rotation.y = time / 1300;
+      lid.rotation.x += (lidAngle - lid.rotation.x) * Math.min(1, dt * 7);
+    }
+    for (const { root, target, animate } of monsters.values()) {
       const blend = Math.min(1, dt * 12);
-      const dx = bruteTarget.x - brute.position.x, dz = bruteTarget.z - brute.position.z;
-      brute.position.x += dx * blend;
-      brute.position.z += dz * blend;
-      brute.rotation.y = bruteTarget.yaw;
-      monster.animate(time, Math.hypot(dx, dz) * 4, bruteTarget.mode === 'hunting');
+      const dx = target.x - root.position.x, dz = target.z - root.position.z;
+      root.position.x += dx * blend;
+      root.position.z += dz * blend;
+      root.rotation.y = target.yaw;
+      const pace = Math.min(1, Math.hypot(dx, dz) * 4);
+      if (target.kind === 'brute') animate(time, pace, target.mode === 'hunting');
+      else animate(time, pace, {
+        mode: target.mode,
+        leap: Math.max(0, Math.min(1, 1 - (target.leapUntil - clock.tick) / (0.42 * clock.hz))),
+        barking: clock.bark && clock.tick - clock.bark.tick < 0.5 * clock.hz &&
+          Math.hypot(target.x - clock.bark.x, target.z - clock.bark.z) < 1.3,
+      });
     }
     cover.visible = blackout > 0;
     cover.material.opacity = blackout;

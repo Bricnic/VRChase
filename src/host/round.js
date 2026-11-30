@@ -1,6 +1,6 @@
 import { MIN_HUNTERS } from '../shared/chase-layout.js';
 
-export function createRound({ durationTicks, minHunters = MIN_HUNTERS } = {}) {
+export function createRound({ durationTicks, minHunters = MIN_HUNTERS, bankTarget = 1 } = {}) {
   if (!Number.isSafeInteger(durationTicks) || durationTicks < 1) {
     throw new RangeError('durationTicks must be an integer >= 1');
   }
@@ -49,7 +49,8 @@ export function createRound({ durationTicks, minHunters = MIN_HUNTERS } = {}) {
 
   function recordBank() {
     if (phase !== 'live') return false;
-    banked = 1;
+    banked++;
+    if (banked < bankTarget) return true;
     phase = 'results';
     winner = 'hunters';
     reason = 'banked';

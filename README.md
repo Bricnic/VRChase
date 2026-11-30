@@ -4,6 +4,8 @@ A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. 
 
 The [visual asset register](docs/visual-assets.md) lists the original models and the Poly Haven materials shipped with the game.
 
+Cold Mines has three chests. Return each gem to the cyan extraction ring to win. The Dungeon Master selects a monster type, chooses **Place monster**, and clicks clear floor on the map during setup or live play. In VR, swing a controller within reach to fend off hounds and knock back skeletons. On desktop, press **F**. Use all four arrow keys to look around.
+
 ## Run on desktop
 
 Use Node 22.12 or newer.
@@ -26,8 +28,8 @@ Set a name before joining if you want one. The server numbers hunters in join or
 1. Select **Start round**. In setup, select **Alarm** and click inside a highlighted zone on the map. The hunter waits in place until you select **Begin chase** or the 25-second setup timer expires.
 2. Place a **Snare** during live play. The hunter can see a pink alarm and an amber snare, each with a floor ring showing the trigger area. Walk into each ring. The alarm chirps and reveals your position. The snare plays a lower cue and slows movement for 2.5 seconds. Spent traps turn gray.
 3. Go through the entrance to the firepit in the first chamber. Pull the trigger or press **E** once while within reach, then stay close for five seconds. Check that the fire lights and that the heat reading rises.
-4. Release the brute from the desktop. Keep the hunter at the fire until the brute approaches from the deeper tunnel. Leave the fire and check that heat falls again outside its warmth radius.
-5. For a full run, take the gem from the far chamber and return through the mine entrance to the cyan extraction ring. Check comfort during the tunnel turns and any respawn. If taking a performance sample, use the frame panel after exiting VR while still in the room.
+4. Place a brute beyond the camp chamber. Keep the hunter at the fire until it approaches from the deeper tunnel. Leave the fire and check that heat falls again outside its warmth radius. Try placing a hound and a skeleton in a separate round.
+5. For a full run, recover the gems from all three chests and return them to the cyan extraction ring. Check comfort during the tunnel turns and any respawn. If taking a performance sample, use the frame panel after exiting VR while still in the room.
 
 To run the earlier arena, set `$env:VR_LEVEL = 'first-chase'` before starting the host. The default is `cold-mines`.
 

@@ -115,7 +115,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     const room = client.room;
     const chase = room?.world.chase;
     if (!chase) return;
-    if (type === 'interact' || type === 'drop-treasure') {
+    if (type === 'interact' || type === 'drop-treasure' || type === 'flail') {
       if (room.hunters.has(client.id)) chase.queueAction(client.id, type);
       return;
     }
@@ -138,6 +138,10 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       case 'place-trap':
         ok = chase.placeTrap(message.kind, { x: message.x, z: message.z });
         reason = 'Choose a clear spot in a marked trap zone. Each type can be placed once per round.';
+        break;
+      case 'place-monster':
+        ok = chase.placeMonster(message.kind, { x: message.x, z: message.z });
+        reason = 'Place the monster on clear floor away from hunters, starts, and extraction.';
         break;
     }
     if (ok) {
@@ -181,8 +185,10 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
         case 'start-round':
         case 'begin-chase':
         case 'place-trap':
+        case 'place-monster':
         case 'release-brute':
         case 'interact':
+        case 'flail':
         case 'drop-treasure': chaseCommand(client, message); break;
         case 'signal': signal(client, message); break;
         case 'fast-path':

@@ -45,7 +45,7 @@ export function mountChaseControls(container, handlers = {}) {
   if (!container) throw new Error('mountChaseControls requires a container element');
   const doc = getDocument(container);
   if (!doc) throw new Error('mountChaseControls requires a DOM document');
-  const { onStart, onSpawn } = handlers ?? {};
+  const { onStart, onSpawn, onMonsterKind } = handlers ?? {};
 
   container.innerHTML = '';
 
@@ -79,7 +79,17 @@ export function mountChaseControls(container, handlers = {}) {
   const spawnButton = doc.createElement('button');
   spawnButton.className = 'chase-controls__button chase-controls__spawn';
   spawnButton.type = 'button';
-  spawnButton.textContent = 'Release brute';
+  spawnButton.textContent = onMonsterKind ? 'Place monster' : 'Release brute';
+  const monster = doc.createElement('select');
+  monster.className = 'chase-controls__species';
+  monster.setAttribute('aria-label', 'Monster type');
+  for (const [kind, name] of [['brute', 'Brute'], ['dog', 'Frost hound'], ['skeleton', 'Skeleton']]) {
+    const option = doc.createElement('option');
+    option.value = kind;
+    option.textContent = name;
+    monster.appendChild(option);
+  }
+  monster.value = 'brute';
 
   actions.appendChild(startButton);
   actions.appendChild(spawnButton);
@@ -88,10 +98,19 @@ export function mountChaseControls(container, handlers = {}) {
   root.appendChild(statusEl);
   root.appendChild(timerEl);
   root.appendChild(resultEl);
+  if (onMonsterKind) root.appendChild(monster);
   root.appendChild(actions);
   container.appendChild(root);
 
   let destroyed = false;
+  let placing = false;
+
+  function setMonsterPlacement(active) {
+    placing = active;
+    if (!onMonsterKind) return;
+    spawnButton.setAttribute('aria-pressed', String(active));
+    spawnButton.textContent = active ? 'Cancel placement' : 'Place monster';
+  }
 
   startButton.addEventListener('click', () => {
     if (destroyed || startButton.disabled) return;
@@ -100,8 +119,12 @@ export function mountChaseControls(container, handlers = {}) {
 
   spawnButton.addEventListener('click', () => {
     if (destroyed || spawnButton.disabled) return;
-    if (typeof onSpawn === 'function') onSpawn();
+    if (onMonsterKind) {
+      setMonsterPlacement(!placing);
+      onMonsterKind(placing ? monster.value : null);
+    } else if (typeof onSpawn === 'function') onSpawn();
   });
+  monster.addEventListener('change', () => { if (placing) onMonsterKind(monster.value); });
 
   function update(snapshot) {
     if (destroyed) return;
@@ -126,19 +149,23 @@ export function mountChaseControls(container, handlers = {}) {
       : null;
 
     const canStart = (phase === 'lobby' || phase === 'results') && hunterCount >= MIN_HUNTERS;
-    const canSpawn = phase === 'live' && !spawned;
+    const placedCount = chase?.monsters?.length ?? 0;
+    const canSpawn = onMonsterKind ? (phase === 'setup' || phase === 'live') && placedCount < chase?.monsterLimit
+      : phase === 'live' && !spawned;
 
     root.setAttribute('data-phase', phase);
     startButton.textContent = phase === 'results' ? 'Play again' : 'Start round';
     setDisabled(startButton, !canStart);
     setDisabled(spawnButton, !canSpawn);
+    setDisabled(monster, !canSpawn);
 
     const hunterText = hunterCount === 0
       ? 'No hunters connected'
       : hunterCount === 1
         ? '1 hunter connected'
         : `${hunterCount} hunters connected`;
-    statusEl.textContent = `${hunterText} \u00b7 ${spawned ? 'Brute released' : 'Brute waiting'}`;
+    statusEl.textContent = onMonsterKind && chase ? `${hunterText} · Monsters ${placedCount}/${chase.monsterLimit}`
+      : `${hunterText} \u00b7 ${spawned ? 'Brute released' : 'Brute waiting'}`;
     timerEl.textContent = `Time remaining: ${formatTime(ticksRemaining, tickHz)}`;
 
     if (phase === 'lobby') {
@@ -146,11 +173,12 @@ export function mountChaseControls(container, handlers = {}) {
         ? 'Ready to start.'
         : 'Waiting for a hunter.';
     } else if (phase === 'setup') {
-      resultEl.textContent = 'Place traps before the hunt begins.';
+      resultEl.textContent = placing ? 'Click clear floor on the map.' : 'Place monsters and traps before the hunt begins.';
     } else if (phase === 'live') {
       const prefix = roundId !== null ? `Round ${roundId} live.` : 'Round live.';
-      const detail = spawned ? 'Brute released.' : 'Brute waiting to release.';
-      resultEl.textContent = `${prefix} ${detail} Banked: ${banked} \u00b7 Catches: ${catches}.`;
+      const detail = onMonsterKind ? (placing ? ' Click clear floor on the map.' : '') :
+        (spawned ? ' Brute released.' : ' Brute waiting to release.');
+      resultEl.textContent = `${prefix}${detail} Banked: ${banked}${chase?.bankTarget > 1 ? '/' + chase.bankTarget : ''} · Catches: ${catches}.`;
     } else if (phase === 'results') {
       const prefix = roundId !== null ? `Round ${roundId}: ` : '';
       resultEl.textContent = `${prefix}${outcomeText(round?.winner ?? null, round?.reason ?? null)} Banked: ${banked} \u00b7 Catches: ${catches}.`;
@@ -171,5 +199,5 @@ export function mountChaseControls(container, handlers = {}) {
 
   update(null);
 
-  return { update, destroy };
+  return { update, setMonsterPlacement, destroy };
 }

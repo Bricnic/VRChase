@@ -90,7 +90,7 @@ function chestBarrel() {
   };
 }
 
-export function createTreasureModels() {
+export function createTreasureModels(kind = 'sunstone') {
   const chest = new THREE.Group();
   chest.name = 'Cold Mines · Brassbound chest';
   const wood = [0x574435, 0x73563b, 0x846043];
@@ -147,11 +147,13 @@ export function createTreasureModels() {
   const lid = openLid.finish();
 
   const gem = new THREE.Group();
-  gem.name = 'Cold Mines · Sunstone';
+  gem.name = `Cold Mines · ${kind}`;
+  const glow = kind === 'moonstone' ? 0x85e1e1 : kind === 'emberstone' ? 0xff8471 : 0xffc86c;
+  const shade = kind === 'moonstone' ? 0x4d8b9e : kind === 'emberstone' ? 0xb55742 : 0xc8893d;
   const jewel = sculpt(gem, 'faceted sunstone and setting');
-  jewel.add(new THREE.OctahedronGeometry(0.235).scale(0.85, 1.22, 0.85), 0xffc86c,
+  jewel.add(new THREE.OctahedronGeometry(0.235).scale(0.85, 1.22, 0.85), glow,
     [0, 0.023, 0], [0, 0.3, 0], true);
-  jewel.add(new THREE.OctahedronGeometry(0.197).scale(0.88, 1.16, 0.90), 0xc8893d,
+  jewel.add(new THREE.OctahedronGeometry(0.197).scale(0.88, 1.16, 0.90), shade,
     [0, 0.027, 0], [0.48, 0.2, 0]);
   jewel.add(new THREE.TorusGeometry(0.176, 0.024, 5, 8), brass, [0, -0.03, 0], [Math.PI / 2, 0, 0]);
   jewel.finish();

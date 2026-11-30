@@ -189,18 +189,29 @@ export function createColdEffects(THREE, scene) {
   );
   group.add(progressMesh);
 
-  // Tall state beacon so the camp reads from across the mine.
+  // A fixed pitch torch beside the firepit marks where to kindle the fire.
   const pole = mesh(
-    new THREE.BoxGeometry(0.1, 1.6, 0.1),
-    new THREE.MeshLambertMaterial({ color: POLE_COLOR }),
+    new THREE.CylinderGeometry(0.037, 0.067, 1.51, 8),
+    new THREE.MeshLambertMaterial({ color: 0x66503a }),
   );
-  setPosition(pole, -1.05, 0.8, 0);
+  setPosition(pole, -1.05, 0.765, 0);
+  group.add(pole);
+  for (const y of [1.23, 1.34, 1.45]) {
+    const wrap = mesh(new THREE.CylinderGeometry(0.074, 0.083, 0.061, 8),
+      new THREE.MeshLambertMaterial({ color: y === 1.34 ? 0x45372d : 0x9e7651 }));
+    setPosition(wrap, -1.05, y, 0);
+    group.add(wrap);
+  }
+  const cup = mesh(new THREE.CylinderGeometry(0.143, 0.064, 0.2, 8),
+    new THREE.MeshLambertMaterial({ color: 0x4d4b41 }));
+  setPosition(cup, -1.05, 1.52, 0);
+  group.add(cup);
   const beacon = mesh(
-    new THREE.BoxGeometry(0.3, 0.3, 0.3),
+    new THREE.ConeGeometry(0.123, 0.29, 8),
     new THREE.MeshBasicMaterial({ color: BEACON_UNLIT }),
   );
-  setPosition(beacon, -1.05, 1.75, 0);
-  group.add(pole, beacon);
+  setPosition(beacon, -1.05, 1.688, 0);
+  group.add(beacon);
 
   // The single dynamic light for this workstream: capped, warm, no shadows.
   const light = new THREE.PointLight(LIGHT_COLOR, 0, LIGHT_DISTANCE, LIGHT_DECAY);

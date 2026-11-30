@@ -81,9 +81,11 @@ export function buildArena(scene, level) {
       color: 0x809dae, map: wall.map, normalMap: wall.normalMap, roughness: 1,
       emissive: 0x213745, emissiveIntensity: 0.28,
     });
-    texturedBox(width, 0.43, 18, x, 4.0, -3.0, roof, 4.4);
+    const portalZ = level.outdoors[0].minZ - 0.5;
+    texturedBox(width, 0.43, portalZ - minZ, x, 4.0, (portalZ + minZ) / 2, roof, 4.4);
     // The posts sit against the collision openings already authored in the level.
-    for (const [cx, cz] of [[0, 6.04], [4.5, -1], [-4.5, -6]]) {
+    for (const [cx, cz] of [[0, 6.04], [4.5, -1], [-4.5, -6], [4.5, -14], [-4.5, -25]]
+      .filter(([, z]) => z >= minZ)) {
       for (const sign of [-1, 1]) {
         texturedBox(0.33, 3.08, 0.46, cx + sign * 1.56, 1.54, cz + 0.28, timber, 1.6);
       }
@@ -121,7 +123,7 @@ function dressMine(scene, textures) {
   textures.push(halo);
   const glow = new THREE.SpriteMaterial({ map: halo, opacity: 0.53, blending: THREE.AdditiveBlending, depthWrite: false });
   const lamps = [[1.43, 6.7, 2.77], [-1.75, 3.08, 3.78], [5.97, -0.24, 3.78],
-    [-3.04, -5.23, 3.78], [5.1, -10.4, 3.78]];
+    [-3.04, -5.23, 3.78], [5.1, -10.4, 3.78], [5.97, -13.25, 3.78], [-2.9, -21.4, 3.78], [7.4, -27.9, 3.78]];
   for (const [cx, cz, top] of lamps) {
     dressing.add(tube([cx, 2.08, cz], [cx, top, cz], 0.016, 0.016, 5), 0x4a403c);
     dressing.add(new THREE.CylinderGeometry(0.087, 0.081, 0.195, 6), 0xffbb6f,

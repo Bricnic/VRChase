@@ -85,6 +85,7 @@ export function createMapView(container, level, { onPoint } = {}) {
   let players = [];
   let chase = null;
   let trapKind = null;
+  let monsterKind = null;
   let lastTick = Number.NEGATIVE_INFINITY;
   let destroyed = false;
   let observer = null;
@@ -213,22 +214,31 @@ export function createMapView(container, level, { onPoint } = {}) {
 
   function drawChase(v) {
     if (!chase || chase.round.phase === 'lobby') return;
-    const { exit, treasure, brute } = chase;
+    const { exit } = chase;
     ctx.beginPath();
     ctx.arc(v.x(exit.x), v.y(exit.z), exit.radius * v.scale, 0, Math.PI * 2);
     ctx.strokeStyle = '#67e6ce';
     ctx.lineWidth = 2;
     ctx.stroke();
-    if (treasure.mode !== 'banked') {
-      ctx.fillStyle = '#ffd276';
-      ctx.fillRect(v.x(treasure.x) - 4, v.y(treasure.z) - 12, 8, 8);
+    for (const treasure of chase.treasures ?? []) {
+      ctx.strokeStyle = '#b8915d';
+      ctx.strokeRect(v.x(treasure.anchor.x) - 5, v.y(treasure.anchor.z) - 5, 10, 10);
+      if (treasure.mode !== 'banked') {
+        ctx.fillStyle = '#ffd276';
+        ctx.fillRect(v.x(treasure.x) - 3, v.y(treasure.z) - 3, 6, 6);
+      }
     }
-    if (brute) {
+    for (const actor of chase.monsters ?? []) {
       ctx.beginPath();
-      ctx.arc(v.x(brute.x), v.y(brute.z), 9, 0, Math.PI * 2);
-      const colors = { hunting: '#ee8269', fire: '#f5a34a', alarm: '#eeb9ee' };
-      ctx.fillStyle = colors[brute.mode] ?? '#b6d2df';
+      ctx.arc(v.x(actor.x), v.y(actor.z), actor.kind === 'brute' ? 9 : 7, 0, Math.PI * 2);
+      const colors = { brute: '#ee8269', skeleton: '#e5dcc0', dog: '#addbe8' };
+      ctx.fillStyle = colors[actor.kind];
       ctx.fill();
+      ctx.fillStyle = '#132630';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(actor.kind === 'dog' ? 'D' : actor.kind === 'brute' ? 'B' : 'S', v.x(actor.x), v.y(actor.z));
     }
   }
 
@@ -309,7 +319,7 @@ export function createMapView(container, level, { onPoint } = {}) {
   }
 
   function clickMap(event) {
-    if (!trapKind || !onPoint) return;
+    if ((!trapKind && !monsterKind) || !onPoint) return;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const v = view();
@@ -322,8 +332,13 @@ export function createMapView(container, level, { onPoint } = {}) {
 
   function setTrapKind(kind) {
     trapKind = kind;
-    if (canvas.style) canvas.style.cursor = kind ? 'crosshair' : '';
+    if (canvas.style) canvas.style.cursor = kind || monsterKind ? 'crosshair' : '';
     draw();
+  }
+
+  function setMonsterKind(kind) {
+    monsterKind = kind;
+    if (canvas.style) canvas.style.cursor = kind || trapKind ? 'crosshair' : '';
   }
 
   function destroy() {
@@ -367,5 +382,5 @@ export function createMapView(container, level, { onPoint } = {}) {
     }
   }
 
-  return { render, setTrapKind, destroy };
+  return { render, setTrapKind, setMonsterKind, destroy };
 }

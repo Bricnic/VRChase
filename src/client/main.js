@@ -72,7 +72,7 @@ function updateMetrics() {
   const path = fastPath ? 'Direct LAN updates' : 'WebSocket updates';
   metrics.textContent = stats
     ? `${path} · ${stats.fps.toFixed(1)} fps / ${stats.targetHz} Hz · ${stats.lowestFps.toFixed(1)} lowest 1s fps · ${stats.worstMs.toFixed(1)} ms worst frame · ${stats.calls} draw calls · ${stats.triangles} triangles${stats.longGaps ? ` · ${stats.longGaps} unclassified gaps ≥5s` : ''}`
-    : `${path} · ${inVr ? 'Measuring headset frames' : 'Desktop preview: WASD and arrow keys'}`;
+    : `${path} · ${inVr ? 'Measuring headset frames' : 'Desktop preview · WASD to walk · Arrows to look · F to swing'}`;
   metrics.dataset.transport = fastPath ? 'rtc' : 'ws';
 }
 
@@ -129,20 +129,35 @@ function handleMessage(message) {
       });
       if (role === 'host') {
         let trapKind = null;
+        let monsterKind = null;
         const map = createMapView(viewElement, message.level, {
           onPoint(point) {
-            if (trapKind) send({ type: 'place-trap', kind: trapKind, ...point });
+            if (monsterKind) send({ type: 'place-monster', kind: monsterKind, ...point });
+            else if (trapKind) send({ type: 'place-trap', kind: trapKind, ...point });
           },
         });
         const chase = mountChaseControls(chaseControlsElement, {
           onStart: () => send({ type: 'start-round' }),
-          onSpawn: () => send({ type: 'release-brute' }),
+          onMonsterKind(kind) {
+            monsterKind = kind;
+            map.setMonsterKind(kind);
+            if (kind) {
+              trapKind = null;
+              map.setTrapKind(null);
+              mine.clearSelection();
+            }
+          },
         });
         const mine = mountMineControls(mineControlsElement, {
           onBegin: () => send({ type: 'begin-chase' }),
           onTrapKind(kind) {
             trapKind = kind;
             map.setTrapKind(kind);
+            if (kind) {
+              monsterKind = null;
+              map.setMonsterKind(null);
+              chase.setMonsterPlacement(false);
+            }
           },
         });
         view = {
@@ -152,6 +167,11 @@ function handleMessage(message) {
             if (trapKind && (!canPlace || state?.traps?.some(trap => trap.kind === trapKind))) {
               trapKind = null;
               map.setTrapKind(null);
+            }
+            if (monsterKind && (!canPlace || state.monsters.length >= state.monsterLimit)) {
+              monsterKind = null;
+              map.setMonsterKind(null);
+              chase.setMonsterPlacement(false);
             }
             map.render(snapshot);
             chase.update(snapshot);
@@ -174,6 +194,7 @@ function handleMessage(message) {
           onMove: move => send({ type: 'move', ...move }),
           onInteract: () => send({ type: 'interact' }),
           onDrop: () => send({ type: 'drop-treasure' }),
+          onFlail: () => send({ type: 'flail' }),
           onCue: text => { cue.textContent = text; },
           onStats(sample) {
             stats = sample;

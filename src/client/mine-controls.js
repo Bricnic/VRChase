@@ -251,5 +251,9 @@ export function mountMineControls(container, handlers = {}) {
 
   update(null);
 
-  return { update, destroy };
+  return { update, destroy, clearSelection() {
+    selected = null;
+    renderTraps();
+    renderInstructions();
+  } };
 }

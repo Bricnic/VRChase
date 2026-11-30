@@ -110,3 +110,13 @@
     flex: 1;
   }
 }
+.chase-controls__species {
+  width: 100%;
+  margin: .6rem 0;
+  padding: .55rem .7rem;
+  color: var(--chase-text, #ecf5f6);
+  background: #132b33;
+  border: 1px solid #456c78;
+  border-radius: .45rem;
+  font: inherit;
+}
