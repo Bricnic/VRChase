@@ -1,0 +1,34 @@
+:root {
+  background: #101e28;
+  color: #f4f7f8;
+  font-family: system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; }
+#lobby { width: min(100% - 2rem, 36rem); margin: clamp(1rem, 7vh, 5rem) auto 1rem; }
+#view { width: 100%; min-width: 0; background: #182d38; }
+#view > canvas { display: block; }
+#session-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+#session-tools button {
+  background: #16303d;
+  color: inherit;
+  border: 1px solid #537984;
+  border-radius: .45rem;
+  font: inherit;
+  padding: .55rem .85rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+#metrics { font-size: .875rem; color: #b9d0d6; }
+#session-tools, #view { display: none; }
+body:not([data-role=idle]) #session-tools { display: flex; }
+body:not([data-role=idle]) #view { display: block; height: clamp(18rem, 58vh, 45rem); }
+body:not([data-role=idle]) #lobby { width: min(100% - 2rem, 58rem); margin-top: 1rem; }
+body:not([data-role=idle]) .vr-lobby__actions,
+body[data-role=host] .vr-lobby__vr { display: none; }
+body[data-role=hunter] .vr-lobby__subtitle { display: none; }
+@media (max-width: 38rem) {
+  body[data-role=hunter] #view { height: 36vh; }
+}

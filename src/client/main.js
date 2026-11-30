@@ -1,1 +1,199 @@
-document.querySelector('#lobby').textContent = 'VR Chase';
+import { PROTOCOL_VERSION } from '../shared/protocol.js';
+import { createSnapshotReceiver } from '../shared/sync.js';
+import { createMapView } from './map-view.js';
+import { mountLobby } from './lobby.js';
+import { createPeerBridge } from './peer.js';
+import './app.css';
+
+const lobbyElement = document.querySelector('#lobby');
+const viewElement = document.querySelector('#view');
+const toolbar = document.createElement('div');
+toolbar.id = 'session-tools';
+const leaveButton = document.createElement('button');
+leaveButton.type = 'button';
+const metrics = document.createElement('output');
+metrics.id = 'metrics';
+toolbar.append(leaveButton, metrics);
+let view;
+let worldMessage;
+let bridge;
+let socket;
+let ready;
+let latest;
+let role = 'idle';
+let currentCode = '';
+let canEnterVr = false;
+let fastPath = false;
+let stats;
+let inVr = false;
+
+const errors = {
+  'not-found': 'Room not found. Check the code and try again.',
+  full: 'That room is full.',
+  'rate-limit': 'Too many attempts. Wait a few seconds and try again.',
+};
+
+const lobby = mountLobby(lobbyElement, {
+  onHost: () => void request({ type: 'host' }),
+  onJoin: code => void request({ type: 'join', code }),
+  onEnterVr: async () => {
+    if (!canEnterVr || !view || inVr) return;
+    try { await view.enterVr(); } catch (error) {
+      if (role === 'hunter') update(false, error.message || 'Could not enter immersive VR.');
+    }
+  },
+});
+lobbyElement.append(toolbar);
+
+function update(connecting = false, message = '') {
+  document.body.dataset.role = role;
+  lobby.update({ role, code: currentCode, canEnterVr, connecting, message });
+  leaveButton.textContent = role === 'host' ? 'End room' : 'Leave room';
+}
+
+function updateMetrics() {
+  if (role === 'host') {
+    const count = latest?.players.length ?? 0;
+    metrics.textContent = `${count} ${count === 1 ? 'hunter' : 'hunters'}`;
+    return;
+  }
+  if (role !== 'hunter') return;
+  const path = fastPath ? 'Direct LAN updates' : 'WebSocket updates';
+  metrics.textContent = stats
+    ? `${path} · ${stats.fps.toFixed(1)} fps / ${stats.targetHz} Hz · ${stats.lowestFps.toFixed(1)} lowest 1s fps · ${stats.worstMs.toFixed(1)} ms worst frame · ${stats.calls} draw calls · ${stats.triangles} triangles`
+    : `${path} · ${inVr ? 'Measuring headset frames' : 'Desktop preview: WASD and arrow keys'}`;
+  metrics.dataset.transport = fastPath ? 'rtc' : 'ws';
+}
+
+function send(message) {
+  if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 64 * 1024) {
+    socket.send(JSON.stringify(message));
+  }
+}
+
+function clearRoom(message = '') {
+  bridge?.destroy();
+  view?.destroy();
+  view = bridge = latest = worldMessage = stats = undefined;
+  canEnterVr = fastPath = inVr = false;
+  role = 'idle';
+  currentCode = '';
+  delete metrics.dataset.transport;
+  metrics.textContent = '';
+  update(false, message);
+}
+
+leaveButton.addEventListener('click', () => {
+  send({ type: 'leave' });
+  clearRoom();
+});
+
+function receiveState(message) {
+  const snapshot = worldMessage?.(message);
+  if (!snapshot) return;
+  latest = snapshot;
+  view?.render(snapshot);
+  updateMetrics();
+}
+
+function handleMessage(message) {
+  switch (message.type) {
+    case 'joined': {
+      role = message.role;
+      currentCode = message.code;
+      const receiver = createSnapshotReceiver();
+      worldMessage = receiver;
+      document.body.dataset.role = role;
+      bridge = createPeerBridge({
+        role, send, onDelta: receiveState,
+        onStatus(active) {
+          fastPath = active;
+          updateMetrics();
+        },
+      });
+      if (role === 'host') {
+        view = createMapView(viewElement, message.level);
+        update(false, 'Share the room code with hunters.');
+        break;
+      }
+      update(false, 'Joined. Enter VR when ready.');
+      void import('./hunter-view.js').then(({ createHunterView }) => {
+        if (worldMessage !== receiver || role !== 'hunter') return;
+        const hunter = createHunterView(viewElement, message.level, message.tuning, message.id, {
+          onMove: move => send({ type: 'move', ...move }),
+          onStats(sample) {
+            stats = sample;
+            updateMetrics();
+          },
+          onSession(active) {
+            if (role !== 'hunter') return;
+            inVr = active;
+            update(false, active ? 'In VR.' : 'VR session ended.');
+            updateMetrics();
+          },
+        });
+        view = { render: hunter.receive, destroy: hunter.destroy, enterVr: hunter.enterVr };
+        if (latest) view.render(latest);
+        canEnterVr = true;
+        update(false, 'Joined. Enter VR when ready.');
+      }).catch(error => {
+        if (worldMessage === receiver && role === 'hunter') update(false, `Graybox view unavailable. ${error.message}`);
+      });
+      break;
+    }
+    case 'snapshot': receiveState(message); break;
+    case 'delta':
+      if (role === 'host') bridge?.broadcast(message);
+      receiveState(message);
+      break;
+    case 'signal': void bridge?.receiveSignal(message); break;
+    case 'peer-left': bridge?.remove(message.peerId); break;
+    case 'room-ended': clearRoom('The host ended the room.'); break;
+    case 'error': update(false, errors[message.reason] ?? 'Could not join that room.'); break;
+  }
+}
+
+function connect() {
+  if (ready) return ready;
+  const url = new URL('/session', location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const connection = new WebSocket(url);
+  socket = connection;
+  ready = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error('The host did not respond. Check the address and try again.'));
+      connection.close();
+    }, 6000);
+    connection.addEventListener('message', event => {
+      const message = JSON.parse(event.data);
+      if (message.type === 'hello') {
+        clearTimeout(timeout);
+        if (message.version === PROTOCOL_VERSION) resolve();
+        else {
+          reject(new Error('This browser and host use different builds. Reload the page.'));
+          connection.close();
+        }
+      } else {
+        handleMessage(message);
+      }
+    });
+    connection.addEventListener('close', () => {
+      clearTimeout(timeout);
+      socket = ready = undefined;
+      if (role !== 'idle') clearRoom('Lost connection to the host.');
+      reject(new Error('Could not reach the host. Check the address and try again.'));
+    });
+  });
+  return ready;
+}
+
+async function request(message) {
+  if (role !== 'idle') return;
+  update(true, 'Connecting…');
+  try {
+    await connect();
+    send(message);
+  } catch (error) {
+    update(false, error.message);
+  }
+}

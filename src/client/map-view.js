@@ -192,7 +192,8 @@ export function createMapView(container, level) {
       ctx.lineWidth = 2;
       ctx.strokeStyle = PLAYER_DIR;
       ctx.stroke();
-      const label = p.id === undefined || p.id === null ? '' : String(p.id);
+      const id = p.id === undefined || p.id === null ? '' : String(p.id);
+      const label = id.length > 12 ? id.slice(0, 8) : id;
       if (label) {
         ctx.font = '11px system-ui, sans-serif';
         ctx.textAlign = 'center';

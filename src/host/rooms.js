@@ -1,7 +1,9 @@
+import { randomInt } from 'node:crypto';
+
 // M0 rooms (J1-J2): LAN test baseline for four-letter room codes.
 // The host process owns this registry. One room is one lobby session.
 
-export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const ROOM_CODE_ALPHABET = 'ABCDFGHJKMPRSUWXYZ';
 
 const ROOM_CODE_LENGTH = 4;
 const ALPHABET_SET = new Set(ROOM_CODE_ALPHABET);
@@ -30,7 +32,7 @@ function isValidId(value) {
 function randomCode() {
   let code = '';
   for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
-    code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+    code += ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)];
   }
   return code;
 }

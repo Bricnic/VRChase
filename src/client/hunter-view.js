@@ -1,0 +1,273 @@
+import * as THREE from 'three';
+import { advancePosition } from '../shared/movement.js';
+
+const headDirection = new THREE.Vector3();
+const headRotation = new THREE.Quaternion();
+const TURN_STEP = Math.PI / 6;
+const wrapYaw = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
+const deadzone = value => Math.abs(value) < 0.2 ? 0 : value;
+
+function makeLevel(scene, level) {
+  const { minX, maxX, minZ, maxZ } = level.bounds;
+  const floorMaterial = new THREE.MeshLambertMaterial({ color: 0x355763 });
+  const wallMaterial = new THREE.MeshLambertMaterial({ color: 0x566c79 });
+  const x = (minX + maxX) / 2;
+  const z = (minZ + maxZ) / 2;
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  function box(w, h, d, x, y, z, material) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+  }
+  box(width, 0.2, depth, x, -0.1, z, floorMaterial);
+  box(width, 1.8, 0.15, x, 0.9, minZ - 0.075, wallMaterial);
+  box(width, 1.8, 0.15, x, 0.9, maxZ + 0.075, wallMaterial);
+  box(0.15, 1.8, depth, minX - 0.075, 0.9, z, wallMaterial);
+  box(0.15, 1.8, depth, maxX + 0.075, 0.9, z, wallMaterial);
+  for (const item of level.obstacles) {
+    box(item.width, item.height, item.depth, item.x, item.height / 2, item.z, wallMaterial);
+  }
+  const gridSize = Math.max(width, depth);
+  const grid = new THREE.GridHelper(gridSize, Math.ceil(gridSize), 0x728e92, 0x436772);
+  grid.position.set(x, 0.004, z);
+  scene.add(grid);
+  // One world-fixed marker gives players a reference while turning.
+  const landmark = new THREE.MeshLambertMaterial({ color: 0xe9ad55 });
+  box(0.7, 1.1, 0.04, x, 1.35, minZ + 0.005, landmark);
+  scene.add(new THREE.HemisphereLight(0xd5f1ff, 0x586068, 2.5));
+}
+
+function readThumbstick(session, hand) {
+  const axes = [...session.inputSources].find(source => source.handedness === hand)?.gamepad?.axes;
+  if (!axes || axes.length < 2) return [0, 0];
+  const offset = axes.length >= 4 ? 2 : 0;
+  return [deadzone(axes[offset]), deadzone(axes[offset + 1])];
+}
+
+export function createHunterView(container, level, tuning, id, { onMove, onStats, onSession }) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local-floor');
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setClearColor(0x182d38);
+  container.append(renderer.domElement);
+  const scene = new THREE.Scene();
+  makeLevel(scene, level);
+  const rig = new THREE.Group();
+  scene.add(rig);
+  const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120);
+  camera.position.y = 1.65;
+  rig.add(camera);
+  const geometry = new THREE.CapsuleGeometry(0.3, 1.1, 3, 8);
+  const material = new THREE.MeshLambertMaterial({ color: 0xe1ad63 });
+  const remote = new Map();
+  const keys = new Set();
+  let yaw = 0;
+  let session = null;
+  let nextTurn = true;
+  let seq = 0;
+  let lastSent = -Infinity;
+  let lastFrame = 0;
+  let target = null;
+  let position = null;
+  let lastAck = 0;
+  let sample = { start: 0, frames: 0, sum: 0, worst: 0 };
+  let lowestFps = Infinity;
+  let peakFrameMs = 0;
+
+  const resize = () => {
+    if (renderer.xr.isPresenting) return;
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  resize();
+  const controlKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight']);
+  const keyDown = event => {
+    if (event.target instanceof HTMLInputElement || !controlKeys.has(event.code)) return;
+    event.preventDefault();
+    keys.add(event.code);
+  };
+  const keyUp = event => keys.delete(event.code);
+  const clearKeys = () => keys.clear();
+  window.addEventListener('keydown', keyDown);
+  window.addEventListener('keyup', keyUp);
+  window.addEventListener('blur', clearKeys);
+
+  function receive(snapshot) {
+    const seen = new Set();
+    for (const player of snapshot.players) {
+      if (player.id === id) {
+        target = player;
+        if (!position) {
+          position = { x: player.x, z: player.z };
+          yaw = player.yaw;
+        }
+        continue;
+      }
+      seen.add(player.id);
+      let record = remote.get(player.id);
+      if (!record) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(player.x, 0.85, player.z);
+        record = { mesh };
+        remote.set(player.id, record);
+        scene.add(mesh);
+      }
+      record.target = player;
+    }
+    for (const [playerId, record] of remote) {
+      if (!seen.has(playerId)) {
+        scene.remove(record.mesh);
+        remote.delete(playerId);
+      }
+    }
+  }
+
+  function controls(dt, frame) {
+    if (session) {
+      const [strafe, back] = readThumbstick(session, 'left');
+      const [turn] = readThumbstick(session, 'right');
+      if (Math.abs(turn) < 0.3) nextTurn = true;
+      if (nextTurn && Math.abs(turn) > 0.7) {
+        yaw = wrapYaw(yaw - Math.sign(turn) * TURN_STEP);
+        nextTurn = false;
+      }
+      const space = renderer.xr.getReferenceSpace();
+      const orientation = space && frame?.getViewerPose(space)?.transform.orientation;
+      let heading = yaw;
+      if (orientation) {
+        const { x, y, z, w } = orientation;
+        headDirection.set(0, 0, -1).applyQuaternion(headRotation.set(x, y, z, w));
+        if (Math.hypot(headDirection.x, headDirection.z) > 0.05) {
+          heading = wrapYaw(yaw + Math.atan2(-headDirection.x, -headDirection.z));
+        }
+      }
+      return { strafe, forward: -back, yaw: heading };
+    }
+    yaw = wrapYaw(yaw + (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * 1.8 * dt);
+    return {
+      strafe: Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
+      forward: Number(keys.has('KeyW')) - Number(keys.has('KeyS')),
+      yaw,
+    };
+  }
+
+  function trackFrame(now, frameMs) {
+    if (!session || !frameMs) return;
+    if (!sample.start) sample.start = now - frameMs;
+    sample.frames++;
+    sample.sum += frameMs;
+    sample.worst = Math.max(sample.worst, frameMs);
+    if (now - sample.start < 1000) return;
+    const fps = sample.frames * 1000 / sample.sum;
+    lowestFps = Math.min(lowestFps, fps);
+    peakFrameMs = Math.max(peakFrameMs, sample.worst);
+    const { calls, triangles } = renderer.info.render;
+    onStats({
+      fps,
+      lowestFps,
+      worstMs: peakFrameMs,
+      targetHz: session.frameRate ?? 72,
+      calls,
+      triangles,
+    });
+    sample = { start: now, frames: 0, sum: 0, worst: 0 };
+  }
+
+  renderer.setAnimationLoop((time, frame) => {
+    const frameMs = lastFrame ? time - lastFrame : 0;
+    lastFrame = time;
+    const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.05);
+    if (position) {
+      const input = controls(dt, frame);
+      if (time - lastSent >= 1000 / tuning.tickHz) {
+        lastSent = time;
+        onMove({ ...input, seq: ++seq });
+      }
+      const magnitude = Math.max(1, Math.hypot(input.strafe, input.forward));
+      position = advancePosition(position, {
+        ...input, strafe: input.strafe / magnitude, forward: input.forward / magnitude,
+      }, level, tuning, dt);
+      if (target.ackSeq !== lastAck || Math.hypot(position.x - target.x, position.z - target.z) > 0.35) {
+        lastAck = target.ackSeq;
+        // Smooth only the shared body. XR head pose remains local to the headset.
+        const weight = Math.min(1, dt * 7);
+        position.x += (target.x - position.x) * weight;
+        position.z += (target.z - position.z) * weight;
+      }
+      rig.position.set(position.x, 0, position.z);
+      rig.rotation.y = yaw;
+    }
+    for (const { mesh, target: player } of remote.values()) {
+      const weight = Math.min(1, dt * 12);
+      mesh.position.x += (player.x - mesh.position.x) * weight;
+      mesh.position.z += (player.z - mesh.position.z) * weight;
+    }
+    renderer.render(scene, camera);
+    trackFrame(time, frameMs);
+  });
+
+  let disposed = false;
+  return {
+    receive,
+    async enterVr() {
+      if (session) return;
+      if (!navigator.xr || !isSecureContext) {
+        throw new Error('Quest VR requires a trusted HTTPS address for this host.');
+      }
+      const requested = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
+      if (disposed) {
+        await requested.end();
+        return;
+      }
+      session = requested;
+      requested.addEventListener('end', () => {
+        session = null;
+        lastFrame = 0;
+        lastSent = -Infinity;
+        if (disposed) return;
+        resize();
+        camera.position.set(0, 1.65, 0);
+        camera.quaternion.identity();
+        camera.scale.setScalar(1);
+        onSession(false);
+      }, { once: true });
+      try {
+        await renderer.xr.setSession(requested);
+      } catch (error) {
+        await requested.end().catch(() => {});
+        throw error;
+      }
+      lastFrame = 0;
+      lastSent = -Infinity;
+      sample = { start: 0, frames: 0, sum: 0, worst: 0 };
+      lowestFps = Infinity;
+      peakFrameMs = 0;
+      onSession(true);
+    },
+    destroy() {
+      disposed = true;
+      observer.disconnect();
+      renderer.setAnimationLoop(null);
+      void session?.end().catch(() => {});
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', clearKeys);
+      const resources = new Set([geometry, material]);
+      scene.traverse(node => {
+        if (node.geometry) resources.add(node.geometry);
+        if (Array.isArray(node.material)) for (const resource of node.material) resources.add(resource);
+        else if (node.material) resources.add(node.material);
+      });
+      for (const resource of resources) resource.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
+}

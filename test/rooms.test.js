@@ -5,11 +5,12 @@ import { ROOM_CODE_ALPHABET, createRoomRegistry, isRoomCode } from '../src/host/
 describe('ROOM_CODE_ALPHABET', () => {
   it('is an unambiguous subset of uppercase letters', () => {
     assert.equal(typeof ROOM_CODE_ALPHABET, 'string');
-    assert.ok(ROOM_CODE_ALPHABET.length >= 20);
+    assert.ok(ROOM_CODE_ALPHABET.length >= 16);
     assert.match(ROOM_CODE_ALPHABET, /^[A-Z]+$/);
     assert.equal(new Set(ROOM_CODE_ALPHABET).size, ROOM_CODE_ALPHABET.length);
     assert.ok(!ROOM_CODE_ALPHABET.includes('I'));
     assert.ok(!ROOM_CODE_ALPHABET.includes('O'));
+    assert.ok(!ROOM_CODE_ALPHABET.includes('L'));
   });
 });
 
