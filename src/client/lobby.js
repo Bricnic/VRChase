@@ -110,7 +110,7 @@ export function mountLobby(container, handlers = {}) {
   nameLabel.appendChild(nameInput);
 
   const characterLabel = doc.createElement('label');
-  characterLabel.className = 'vr-lobby__label';
+  characterLabel.className = 'vr-lobby__label vr-lobby__character-label';
   characterLabel.textContent = 'Character';
   const character = doc.createElement('select');
   character.className = 'vr-lobby__input vr-lobby__name vr-lobby__character';
@@ -133,8 +133,8 @@ export function mountLobby(container, handlers = {}) {
   form.appendChild(nameLabel);
   form.appendChild(characterLabel);
   form.appendChild(joinButton);
-  actions.appendChild(hostButton);
   actions.appendChild(form);
+  actions.appendChild(hostButton);
 
   const share = doc.createElement('div');
   share.className = 'vr-lobby__share';

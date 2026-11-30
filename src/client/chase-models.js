@@ -103,13 +103,13 @@ export function createTreasureModels(kind = 'sunstone') {
     const y = 0.132 + row * 0.114;
     for (const sign of [-1, 1]) {
       bottom.add(block(1.074, 0.11, 0.062), wood[row], [0, y, sign * 0.30]);
-      bottom.add(block(0.068, 0.11, 0.604), wood[row], [sign * 0.505, y, 0]);
+      bottom.add(block(0.068, 0.11, 0.536), wood[row], [sign * 0.505, y, 0]);
     }
   }
   bottom.add(block(1.12, 0.075, 0.72), brass, [0, 0.075, 0]);
   for (const sign of [-1, 1]) {
     bottom.add(block(1.112, 0.045, 0.057), brass, [0, 0.45, sign * 0.323]);
-    bottom.add(block(0.067, 0.045, 0.645), brass, [sign * 0.522, 0.45, 0]);
+    bottom.add(block(0.067, 0.045, 0.587), brass, [sign * 0.522, 0.45, 0]);
     bottom.add(block(0.086, 0.43, 0.706), brass, [sign * 0.455, 0.251, 0]);
     bottom.add(block(0.16, 0.087, 0.62), edge, [sign * 0.45, 0.047, 0]);
     for (let rivet = 0; rivet < 3; rivet++) {
@@ -132,15 +132,18 @@ export function createTreasureModels(kind = 'sunstone') {
     const angle = i * 2.39996;
     const radius = 0.55 + i * 0.019;
     bottom.add(new THREE.CylinderGeometry(0.031, 0.031, 0.014, 8), i % 2 ? bright : brass,
-      [Math.cos(angle) * radius, 0.016, -0.15 + Math.sin(angle) * radius * 0.67], [i % 3 * 0.23, 0, 0.18]);
+      [Math.cos(angle) * radius, 0.024 + i * 0.0004, -0.15 + Math.sin(angle) * radius * 0.67], [i % 3 * 0.23, 0, 0.18]);
   }
   bottom.finish();
 
-  const openLid = sculpt(chest, 'hinged arched lid', [0, 0.453, 0.335]);
+  const openLid = sculpt(chest, 'hinged arched lid', [0, 0.478, 0.335]);
   const arch = chestBarrel();
   openLid.add(arch(1.06), wood[1], [0, 0, -0.335]);
   for (const sign of [-1, 1]) {
-    openLid.add(arch(0.085).scale(1, 1.055, 1.035), brass, [sign * 0.455, 0, -0.335]);
+    // The band hugs the exterior curve only. A solid extrusion shares the wood's underside.
+    const band = new THREE.CylinderGeometry(1, 1, 0.085, 8, 1, true, 0, Math.PI)
+      .rotateZ(Math.PI / 2).scale(1, 0.228, 0.361);
+    openLid.add(band, brass, [sign * 0.455, 0.015, -0.335]);
   }
   openLid.add(block(1.12, 0.054, 0.034), brass, [0, 0.028, -0.695]);
   openLid.add(block(0.074, 0.109, 0.035), bright, [0, -0.008, -0.698]);
