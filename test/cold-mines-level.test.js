@@ -107,8 +107,8 @@ describe('COLD_MINES_LEVEL shape', () => {
 
   it('stays within the graybox opaque-box render budget', () => {
     const { bounds, obstacles } = COLD_MINES_LEVEL;
-    assert.ok(obstacles.length >= 1 && obstacles.length <= 12,
-      `expected 1..12 boxes, got ${obstacles.length}`);
+    assert.ok(obstacles.length >= 1 && obstacles.length <= 20,
+      `expected 1..20 boxes, got ${obstacles.length}`);
     const ids = new Set();
     for (const obstacle of obstacles) {
       assert.equal(typeof obstacle.id, 'string');
@@ -316,6 +316,18 @@ describe('cold mines routes', () => {
     });
   }
 
+  it('routes to every treasure deterministically through the tunnels', () => {
+    const level = freshLevel();
+    for (const chest of COLD_MINES_LAYOUT.treasures) {
+      const to = { x: chest.x, z: chest.z };
+      const first = createNavigation(level, { radius: HUNTER_RADIUS })
+        .nextWaypoint({ x: -4, z: 9 }, to);
+      const second = createNavigation(level, { radius: HUNTER_RADIUS })
+        .nextWaypoint({ x: -4, z: 9 }, to);
+      assert.deepEqual(first, second, `${chest.id} route is not deterministic`);
+    }
+  });
+
   it('routes deterministically through the tunnels', () => {
     const level = freshLevel();
     const from = { x: -4, z: 9 };
@@ -329,4 +341,140 @@ describe('cold mines routes', () => {
       .nextWaypoint({ ...COLD_MINES_LAYOUT.release }, { ...COLD_MINES_LAYOUT.cold.site });
     assert.deepEqual(bruteFirst, bruteSecond);
   });
+});
+
+describe('cold mines treasures', () => {
+  it('keeps the legacy treasure and lists three distinct reachable chests', () => {
+    const { bounds } = COLD_MINES_LEVEL;
+    const { treasure, treasures } = COLD_MINES_LAYOUT;
+    assert.ok(Number.isFinite(treasure.x) && Number.isFinite(treasure.z));
+    assert.ok(Array.isArray(treasures));
+    assert.equal(treasures.length, 3);
+    const ids = new Set();
+    for (const chest of treasures) {
+      assert.equal(typeof chest.id, 'string');
+      assert.ok(chest.id.length > 0);
+      assert.ok(!ids.has(chest.id), `duplicate treasure id ${chest.id}`);
+      ids.add(chest.id);
+      assert.ok(Number.isFinite(chest.x), `${chest.id}.x not finite`);
+      assert.ok(Number.isFinite(chest.z), `${chest.id}.z not finite`);
+      assert.ok(chest.x >= bounds.minX + 0.5 && chest.x <= bounds.maxX - 0.5);
+      assert.ok(chest.z >= bounds.minZ + 0.5 && chest.z <= bounds.maxZ - 0.5);
+    }
+    let smallest = Infinity;
+    for (let i = 0; i < treasures.length; i += 1) {
+      for (let j = i + 1; j < treasures.length; j += 1) {
+        smallest = Math.min(
+          smallest,
+          Math.hypot(treasures[i].x - treasures[j].x, treasures[i].z - treasures[j].z),
+        );
+      }
+    }
+    assert.ok(smallest >= 5, `treasure chests only ${smallest}m apart`);
+    assert.deepEqual(
+      { x: treasures[0].x, z: treasures[0].z },
+      { x: treasure.x, z: treasure.z },
+      'first chest should keep the legacy treasure anchor',
+    );
+  });
+
+  it('puts every chest inside the mine, deeper than camp, with standing room', () => {
+    const level = freshLevel();
+    const hunter = createNavigation(level, { radius: HUNTER_RADIUS });
+    const brute = createNavigation(level, { radius: BRUTE_RADIUS });
+    const outdoors = COLD_MINES_LAYOUT.cold.outdoors;
+    const inOutdoors = (point) => outdoors.some((rect) => insideRect(point.x, point.z, rect));
+    for (const chest of COLD_MINES_LAYOUT.treasures) {
+      const point = { x: chest.x, z: chest.z };
+      assert.ok(!inOutdoors(point), `${chest.id} should be deeper inside`);
+      assert.ok(point.z < COLD_MINES_LAYOUT.cold.site.z, `${chest.id} should be north of camp`);
+      assert.ok(hunter.isWalkable(point), `${chest.id} ${JSON.stringify(point)} unwalkable`);
+      assert.ok(brute.isWalkable(point), `${chest.id} ${JSON.stringify(point)} too tight`);
+      for (const obstacle of level.obstacles) {
+        const clearance = pointRectDistance(point.x, point.z, rectOf(obstacle));
+        assert.ok(clearance >= 0.5, `${chest.id} too close to ${obstacle.id}: ${clearance}m`);
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const near = { x: point.x + dx, z: point.z + dz };
+        assert.ok(hunter.isWalkable(near), `${chest.id} offset ${JSON.stringify(near)} unwalkable`);
+        assert.ok(brute.isWalkable(near), `${chest.id} offset ${JSON.stringify(near)} too tight`);
+      }
+      const releaseGap = Math.hypot(
+        point.x - COLD_MINES_LAYOUT.release.x, point.z - COLD_MINES_LAYOUT.release.z,
+      );
+      assert.ok(releaseGap >= 3, `${chest.id} too close to release: ${releaseGap}m`);
+    }
+  });
+});
+
+describe('cold mines depths tunnels', () => {
+  it('leaves wide staggered doorways into the depths and sanctum', () => {
+    const byId = new Map(COLD_MINES_LEVEL.obstacles.map((o) => [o.id, rectOf(o)]));
+    const depthsGap = byId.get('depths-south-east').minX - byId.get('depths-south-west').maxX;
+    const sanctumGap = byId.get('sanctum-south-east').minX - byId.get('sanctum-south-west').maxX;
+    for (const [label, gap] of [['depths', depthsGap], ['sanctum', sanctumGap]]) {
+      assert.ok(gap >= 2, `${label} doorway only ${gap}m wide`);
+    }
+    const deepCenter = (byId.get('deep-south-west').maxX + byId.get('deep-south-east').minX) / 2;
+    const depthsCenter = (byId.get('depths-south-west').maxX + byId.get('depths-south-east').minX) / 2;
+    const sanctumCenter = (byId.get('sanctum-south-west').maxX
+      + byId.get('sanctum-south-east').minX) / 2;
+    assert.ok(Math.abs(depthsCenter - deepCenter) >= 3,
+      `depths turn not staggered: ${depthsCenter} vs ${deepCenter}`);
+    assert.ok(Math.abs(sanctumCenter - depthsCenter) >= 3,
+      `sanctum turn not staggered: ${sanctumCenter} vs ${depthsCenter}`);
+  });
+
+  it('keeps depths doorways and spine corridors walkable', () => {
+    const level = freshLevel();
+    const hunter = createNavigation(level, { radius: HUNTER_RADIUS });
+    const brute = createNavigation(level, { radius: BRUTE_RADIUS });
+    const points = {
+      'depths doorway': { x: 4.5, z: -14 },
+      'south spine corridor': { x: 0, z: -16 },
+      'east gallery': { x: 9, z: -20.5 },
+      'west delve': { x: -10, z: -17 },
+      'north spine corridor': { x: 0, z: -23.25 },
+      'sanctum doorway': { x: -4.5, z: -25 },
+      'sanctum floor': { x: 2, z: -27 },
+    };
+    for (const [label, point] of Object.entries(points)) {
+      assert.ok(hunter.isWalkable(point), `${label} ${JSON.stringify(point)} unwalkable`);
+      assert.ok(brute.isWalkable(point), `${label} ${JSON.stringify(point)} too tight`);
+    }
+  });
+
+  it('forces turns into the depths: direct sight blocked but routes exist', () => {
+    const level = freshLevel();
+    const hunter = createNavigation(level, { radius: HUNTER_RADIUS });
+    const camp = { ...COLD_MINES_LAYOUT.cold.site };
+    for (const chest of COLD_MINES_LAYOUT.treasures.slice(1)) {
+      const to = { x: chest.x, z: chest.z };
+      assert.equal(hunter.canSee(camp, to), false, `camp sees ${chest.id} directly`);
+      const route = walkRoute(hunter, camp, to, 48);
+      assert.ok(route.length >= 4, `expected turns to ${chest.id}, got ${route.length} steps`);
+    }
+  });
+});
+
+describe('cold mines treasure routes', () => {
+  for (const radius of [HUNTER_RADIUS, BRUTE_RADIUS]) {
+    it(`routes every chest from camp, spawn, and release at radius ${radius}`, () => {
+      const level = freshLevel();
+      const nav = createNavigation(level, { radius });
+      const camp = { ...COLD_MINES_LAYOUT.cold.site };
+      const exit = { x: COLD_MINES_LAYOUT.exit.x, z: COLD_MINES_LAYOUT.exit.z };
+      const release = { ...COLD_MINES_LAYOUT.release };
+      const spawn = { x: level.spawns[0].x, z: level.spawns[0].z };
+      for (const chest of COLD_MINES_LAYOUT.treasures) {
+        const to = { x: chest.x, z: chest.z };
+        for (const [label, from] of [['spawn', spawn], ['camp', camp], ['release', release]]) {
+          const route = walkRoute(nav, from, to, 48);
+          assert.deepEqual(route.at(-1), to, `${label} did not reach ${chest.id}`);
+        }
+        const home = walkRoute(nav, to, exit, 48);
+        assert.deepEqual(home.at(-1), exit, `${chest.id} did not reach extraction`);
+      }
+    });
+  }
 });
