@@ -14,6 +14,12 @@ const headRotation = new THREE.Quaternion();
 const TURN_STEP = Math.PI / 6;
 const wrapYaw = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 const deadzone = value => Math.abs(value) < 0.2 ? 0 : value;
+export const DESKTOP_PITCH_SPEED = 1.8;
+export const DESKTOP_PITCH_LIMIT = 1.2;
+export function stepDesktopPitch(pitch, up, down, dt) {
+  const next = pitch + (Number(up) - Number(down)) * DESKTOP_PITCH_SPEED * dt;
+  return Math.max(-DESKTOP_PITCH_LIMIT, Math.min(DESKTOP_PITCH_LIMIT, next));
+}
 
 function readThumbstick(session, hand) {
   const axes = [...session.inputSources].find(source => source.handedness === hand)?.gamepad?.axes;
@@ -59,6 +65,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
   const remote = new Map();
   const keys = new Set();
   let yaw = 0;
+  let pitch = 0;
   let session = null;
   let nextTurn = true;
   let seq = 0;
@@ -86,7 +93,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   resize();
-  const controlKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight']);
+  const controlKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   const keyDown = event => {
     if (event.target instanceof HTMLInputElement || !controlKeys.has(event.code)) return;
     event.preventDefault();
@@ -197,6 +204,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
       return { strafe, forward: -back, yaw: heading };
     }
     yaw = wrapYaw(yaw + (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * 1.8 * dt);
+    pitch = stepDesktopPitch(pitch, keys.has('ArrowUp'), keys.has('ArrowDown'), dt);
     return {
       strafe: Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
       forward: Number(keys.has('KeyW')) - Number(keys.has('KeyS')),
@@ -243,6 +251,9 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
       }
       rig.position.set(position.x, 0, position.z);
       rig.rotation.y = yaw;
+      if (!session) {
+        camera.rotation.x = pitch;
+      }
     }
     for (const { mesh, model, target: player } of remote.values()) {
       const weight = Math.min(1, dt * 12);
@@ -282,6 +293,7 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
         requested.removeEventListener('visibilitychange', visibilityChanged);
         chaseInput.setSession(null);
         session = null;
+        pitch = 0;
         chaseScene.setCue('');
         frameMonitor = null;
         lastFrame = 0;
@@ -293,6 +305,8 @@ export function createHunterView(container, level, tuning, id, { avatar, onMove,
         camera.scale.setScalar(1);
         onSession(false);
       }, { once: true });
+      pitch = 0;
+      camera.rotation.x = 0;
       try {
         await renderer.xr.setSession(requested);
       } catch (error) {
