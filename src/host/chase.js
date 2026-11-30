@@ -7,7 +7,7 @@ import { createTrapSystem } from './traps.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function createChase(level, tuning, layout, players, resetPlayer) {
+export function createChase(level, tuning, layout, players, resetPlayer, initialTick = 0) {
   const { tickHz } = tuning;
   const treasure = createStash(layout);
   const bankTarget = treasure.count;
@@ -15,6 +15,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     (layout.durationSeconds + Math.max(0, bankTarget - 1) * 60) * tickHz), bankTarget });
   const monsters = createMonsters(level, layout, tickHz);
   const navigation = createNavigation(level, { radius: layout.bruteRadius });
+  const sight = createNavigation(level, { radius: 0 });
   const respawning = new Map();
   const protectedUntil = new Map();
   const injuries = new Map();
@@ -22,7 +23,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
   const collapsed = new Set();
   const trapEvents = [];
   let revision = 0;
-  let tick = 0;
+  let tick = initialTick;
   let setupUntil = null;
   let alert = null;
   const cold = layout.cold && createColdSystem(layout.cold, { tickHz });
@@ -136,6 +137,18 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     actions.clear();
   }
 
+  function touchGem(id, { gemId, from, to }) {
+    const player = players.get(id);
+    if (!player || !isLive() || respawning.has(id) || typeof gemId !== 'string') return false;
+    const valid = point => point && [point.x, point.y, point.z].every(Number.isFinite) &&
+      point.y >= 0 && point.y <= 2.6 && distance(point, player.position) <= 1.9 &&
+      sight.canSee(player.position, point);
+    if (!valid(from) || !valid(to) || Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) > 0.9) return false;
+    if (!treasure.touch(id, { gemId, from, to })) return false;
+    revision++;
+    return true;
+  }
+
   function downHunter(id, position) {
     treasure.drop(id, position);
     injuries.delete(id);
@@ -243,7 +256,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
 
   const speedFactor = id => isLive() ? (traps?.speedFactor(id) ?? 1) : 1;
   return {
-    start, begin, release, placeTrap, placeMonster, queueAction, remove, step, snapshot, speedFactor,
+    start, begin, release, placeTrap, placeMonster, queueAction, touchGem, remove, step, snapshot, speedFactor,
     canMove: id => setupUntil === null && !respawning.has(id),
     joiningLocked: () => round.snapshot().phase === 'live',
   };

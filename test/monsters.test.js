@@ -71,6 +71,52 @@ test('the third skeleton strike fells a hunter and counts one catch', () => {
   assert.fail('skeleton did not land three distinct blows');
 });
 
+test('swings deal damage on impact only, can miss, and the brute swings faster', () => {
+  const durations = [];
+  for (const kind of ['brute', 'skeleton']) {
+    const system = createMonsters(level, layout, 20);
+    system.place(kind, { x: 0.9, z: 0 });
+    assert.deepEqual(system.step(1, [player]), []);
+    const first = system.snapshot()[0].swing;
+    durations.push(first.end - first.start);
+    for (let tick = 2; tick < first.end; tick++) assert.deepEqual(system.step(tick, [player]), []);
+    assert.deepEqual(system.step(first.end, [{ ...player, x: -2 }]), []);
+    system.step(first.recover, [player]);
+    const second = system.snapshot()[0].swing;
+    for (let tick = second.start + 1; tick < second.end; tick++) assert.deepEqual(system.step(tick, [player]), []);
+    assert.deepEqual(system.step(second.end, [player]), [{ id: player.id, kind }]);
+  }
+  assert.ok(durations[0] < durations[1]);
+});
+
+test('skeletons spread around a shared target without overlapping', () => {
+  const system = createMonsters(level, layout, 20);
+  for (const x of [2, 3, 4]) assert.ok(system.place('skeleton', { x, z: 0 }));
+  for (let tick = 1; tick <= 130; tick++) {
+    system.step(tick, [player]);
+    const actors = system.snapshot();
+    for (const [index, actor] of actors.entries()) {
+      for (const other of actors.slice(index + 1)) {
+        assert.ok(Math.hypot(actor.x - other.x, actor.z - other.z) >= 0.8 - 1e-9);
+      }
+    }
+  }
+  assert.ok(system.snapshot().every(actor => Math.hypot(actor.x, actor.z) < 1.15));
+});
+
+test('a hand sweep claims a chest gem while guesses and out-of-reach attempts fail', () => {
+  const world = createWorld(level, DEFAULT_TUNING, { ...layout, treasure: { x: 1, z: 0 } });
+  const contact = { gemId: 'sunstone', from: { x: 1, y: 0.95, z: -0.35 }, to: { x: 1, y: 0.95, z: 0.35 } };
+  world.addPlayer('1');
+  assert.equal(world.chase.touchGem('1', contact), false);
+  world.chase.start();
+  assert.equal(world.chase.touchGem('1', { ...contact, gemId: 'unknown' }), false);
+  assert.equal(world.chase.touchGem('1', { ...contact, from: { x: 1, y: 2, z: 0 }, to: { x: 1.2, y: 2, z: 0 } }), false);
+  assert.equal(world.chase.touchGem('1', { ...contact, from: { x: 20, y: 0.95, z: 0 } }), false);
+  assert.equal(world.chase.touchGem('1', contact), true);
+  assert.equal(world.snapshot().chase.treasure.carrierId, '1');
+});
+
 test('three chest gems increment the score without ending the round early', () => {
   const world = createWorld(level, DEFAULT_TUNING, {
     ...layout, exit: { x: 0, z: 0, radius: 0.5 },

@@ -106,7 +106,8 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     client.name = name;
     client.room = room;
     room.hunters.set(client.id, client);
-    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id, name, avatar, level, tuning });
+    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id, name, avatar,
+      level: room.world.level, layoutRevision: room.world.layoutRevision, tuning });
     publishFull(room);
   }
 
@@ -119,10 +120,20 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       if (room.hunters.has(client.id)) chase.queueAction(client.id, type);
       return;
     }
+    if (type === 'touch-gem') {
+      if (room.hunters.has(client.id) && chase.touchGem(client.id, message)) publishFull(room);
+      return;
+    }
     if (room.host !== client) return;
     let ok;
     let reason;
     switch (type) {
+      case 'edit-dungeon': {
+        const error = room.world.editDungeon(message);
+        send(client.socket, { type: 'game-notice', message: error ?? 'Dungeon layout updated.' });
+        if (!error) publishFull(room);
+        return;
+      }
       case 'start-round':
         ok = chase.start();
         reason = 'Wait for a hunter to join and for any active round to finish.';
@@ -186,8 +197,10 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
         case 'begin-chase':
         case 'place-trap':
         case 'place-monster':
+        case 'edit-dungeon':
         case 'release-brute':
         case 'interact':
+        case 'touch-gem':
         case 'flail':
         case 'drop-treasure': chaseCommand(client, message); break;
         case 'signal': signal(client, message); break;

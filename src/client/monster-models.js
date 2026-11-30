@@ -136,7 +136,10 @@ export function createSkeletonModel() {
     const drive = Math.sin(time * 0.008) * pace;
     for (let side = 0; side < 2; side++) {
       const swing = side ? drive : -drive;
-      arms[side].rotation.x = stagger ? -1.1 - swing : -0.47 - swing * 0.52;
+      arms[side].rotation.x = state.strike != null
+        ? state.strike * (side ? 1 : 0.82)
+        : stagger ? -1.1 - swing : -0.47 - swing * 0.52;
+      arms[side].rotation.z = state.strike != null ? (side ? 1 : -1) * 0.2 : 0;
       legs[side].rotation.x = swing * 0.47;
     }
   } };

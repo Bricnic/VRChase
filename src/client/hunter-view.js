@@ -9,6 +9,7 @@ import { createHunterModel, createMitten } from './hunter-model.js';
 import { buildArena } from './mine-environment.js';
 import { disposeModel } from './model-kit.js';
 import { createFlailDetector } from './flail.js';
+import { handTouchesGem, isGemInChest } from '../shared/gem-reach.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -30,7 +31,7 @@ function readThumbstick(session, hand) {
 }
 
 export function createHunterView(container, level, tuning, id,
-  { avatar, onMove, onStats, onSession, onInteract, onDrop, onFlail = () => {}, onCue }) {
+  { avatar, initialLayoutRevision = 0, onMove, onStats, onSession, onInteract, onTouchGem, onDrop, onFlail = () => {}, onCue }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -39,34 +40,59 @@ export function createHunterView(container, level, tuning, id,
   renderer.toneMappingExposure = 1.23;
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
-  const disposeArena = buildArena(scene, level);
+  let disposeArena = buildArena(scene, level);
   const rig = new THREE.Group();
   scene.add(rig);
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120);
   camera.position.y = 1.65;
   rig.add(camera);
+  const hands = new Map();
+  let preferredHand = 'right';
+  const previousHands = new Map();
+  const palmRotation = new THREE.Quaternion();
+  const palmPosition = new THREE.Vector3();
+  const previewHand = createMitten(1, avatar);
+  previewHand.position.set(0.31, -0.27, -0.62);
+  previewHand.rotation.x = -0.36;
+  const previewGem = new THREE.Group();
+  previewGem.position.set(0, 0.085, -0.08);
+  previewHand.add(previewGem);
+  camera.add(previewHand);
+  previewHand.visible = false;
   for (let index = 0; index < 2; index++) {
     const grip = renderer.xr.getControllerGrip(index);
     const left = createMitten(-1, avatar);
     const right = createMitten(1, avatar);
+    const gemHand = new THREE.Group();
+    gemHand.position.set(0, 0.085, -0.08);
     function setHand(event) {
       left.visible = event.data.handedness === 'left';
       right.visible = !left.visible;
+      hands.set(event.data.handedness, gemHand);
     }
     left.visible = right.visible = false;
-    grip.add(left, right);
+    grip.add(left, right, gemHand);
     grip.addEventListener('connected', setHand);
+    grip.addEventListener('disconnected', event => hands.delete(event.data.handedness));
     rig.add(grip);
   }
-  const chaseScene = createChaseScene(scene, camera, id);
+  const remote = new Map();
+  const chaseScene = createChaseScene(scene, camera, carrier => carrier === id
+    ? (session ? hands.get(preferredHand) ?? hands.values().next().value : previewGem)
+    : remote.get(carrier)?.model.gemHand);
   const coldEffects = createColdEffects(THREE, scene);
-  const updateTraps = createTrapView(scene);
+  const trapView = createTrapView(scene);
   const trapAudio = createTrapAudio();
   const heardTraps = new Set();
   const flail = createFlailDetector(onFlail);
   let lastBark = -1;
-  const chaseInput = createChaseInput({ onInteract, onDrop });
-  const remote = new Map();
+  const chaseInput = createChaseInput({
+    onInteract(hand) {
+      if (!carrierIds.has(id) && (hand === 'left' || hand === 'right')) preferredHand = hand;
+      onInteract();
+    },
+    onDrop,
+  });
   const keys = new Set();
   let yaw = 0;
   let pitch = 0;
@@ -85,6 +111,9 @@ export function createHunterView(container, level, tuning, id,
   let teleport = null;
   let revealAt = 0;
   let cue = '';
+  let looseChestGems = [];
+  let carrierIds = new Set();
+  let layoutRevision = initialLayoutRevision;
 
   const resize = () => {
     if (renderer.xr.isPresenting) return;
@@ -117,9 +146,20 @@ export function createHunterView(container, level, tuning, id,
 
   function receive(snapshot) {
     const chase = snapshot.chase;
+    const geometryChanged = snapshot.level && snapshot.layoutRevision !== layoutRevision;
+    if (geometryChanged) {
+      level = snapshot.level;
+      layoutRevision = snapshot.layoutRevision;
+      disposeArena();
+      disposeArena = buildArena(scene, level);
+      previousHands.clear();
+    }
+    carrierIds = new Set(chase?.treasures.map(item => item.carrierId).filter(Boolean));
+    looseChestGems = chase?.round.phase === 'live' && !carrierIds.has(id)
+      ? chase.treasures.filter(isGemInChest) : [];
     chaseScene.update(chase, snapshot.tick);
     coldEffects.update(chase ?? null);
-    updateTraps(snapshot);
+    trapView.update(snapshot);
     const nextRound = chase?.round.id ?? 0;
     if (nextRound !== roundId) {
       heardTraps.clear();
@@ -140,9 +180,9 @@ export function createHunterView(container, level, tuning, id,
       const { treasures, cold } = chase;
       let action = coldCue(chase, id);
       if (treasures.some(treasure => treasure.carrierId === id)) action = 'Carry the gem to the cyan exit.';
-      if (own && treasures.some(treasure => treasure.mode === 'ground' &&
+      if (!carrierIds.has(id) && own && treasures.some(treasure => treasure.mode === 'ground' &&
           Math.hypot(own.x - treasure.x, own.z - treasure.z) <= 1.25)) {
-        action = 'Pull the trigger or press E to take the gem.';
+        action = session ? 'Touch the gem with a hand or pull the trigger.' : 'Press E to take the gem.';
       }
       let recentTrap;
       for (const event of chase.trapEvents ?? []) {
@@ -177,6 +217,9 @@ export function createHunterView(container, level, tuning, id,
         if (!position) {
           position = { x: player.x, z: player.z };
           yaw = player.yaw;
+        } else if (geometryChanged) {
+          position = { x: player.x, z: player.z };
+          lastAck = player.ackSeq;
         } else if (roundId !== nextRound || (caught && !nextCaught)) {
           teleport = { x: player.x, z: player.z, at: performance.now() + 120 };
           revealAt = teleport.at + 60;
@@ -200,9 +243,41 @@ export function createHunterView(container, level, tuning, id,
     caught = nextCaught;
     for (const [playerId, record] of remote) {
       if (!seen.has(playerId)) {
+        chaseScene.detachHand(record.model.gemHand);
         disposeModel(record.mesh);
         remote.delete(playerId);
       }
+    }
+  }
+
+  function sampleGemHands(frame) {
+    const reference = renderer.xr.getReferenceSpace();
+    if (!frame || !reference) {
+      previousHands.clear();
+      return;
+    }
+    for (const source of session.inputSources) {
+      const hand = source.handedness;
+      if (!source.gripSpace || (hand !== 'left' && hand !== 'right')) continue;
+      const pose = frame.getPose(source.gripSpace, reference);
+      if (!pose) {
+        previousHands.delete(source);
+        continue;
+      }
+      const { position: point, orientation } = pose.transform;
+      palmRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+      palmPosition.set(0, -0.016, -0.055).applyQuaternion(palmRotation).add(point);
+      rig.localToWorld(palmPosition);
+      const to = { x: palmPosition.x, y: palmPosition.y, z: palmPosition.z };
+      const last = previousHands.get(source);
+      const from = last && Math.hypot(to.x - last.point.x, to.y - last.point.y, to.z - last.point.z) <= 0.9
+        ? last.point : to;
+      const gem = looseChestGems.find(item => handTouchesGem(from, to, item));
+      previousHands.set(source, { point: to, gemId: gem?.id });
+      if (!gem || last?.gemId === gem.id) continue;
+      preferredHand = hand;
+      onTouchGem({ gemId: gem.id, from, to });
+      break;
     }
   }
 
@@ -213,6 +288,7 @@ export function createHunterView(container, level, tuning, id,
       if (Math.abs(turn) < 0.3) nextTurn = true;
       if (nextTurn && Math.abs(turn) > 0.7) {
         yaw = wrapYaw(yaw - Math.sign(turn) * TURN_STEP);
+        previousHands.clear();
         nextTurn = false;
       }
       const space = renderer.xr.getReferenceSpace();
@@ -286,10 +362,14 @@ export function createHunterView(container, level, tuning, id,
       mesh.position.x += dx * weight;
       mesh.position.z += dz * weight;
       mesh.rotation.y += wrapYaw(player.yaw - mesh.rotation.y) * weight;
-      model.animate(time, Math.hypot(dx, dz) * 4);
+      model.animate(time, Math.hypot(dx, dz) * 4, carrierIds.has(player.id));
     }
+    if (session && !preparing && !caught && !teleport && looseChestGems.length) sampleGemHands(frame);
+    else previousHands.clear();
+    previewHand.visible = !session && carrierIds.has(id);
     const blackout = caught || teleport ? 1 : Math.max(0, Math.min(1, 1 - (time - revealAt) / 180));
     chaseScene.frame(time, dt, revealAt || caught ? blackout : 0);
+    trapView.frame();
     coldEffects.frame(time);
     renderer.render(scene, camera);
     trackFrame(time);
@@ -356,6 +436,7 @@ export function createHunterView(container, level, tuning, id,
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', clearKeys);
+      disposeArena();
       const resources = new Set();
       scene.traverse(node => {
         if (node.geometry) resources.add(node.geometry);
@@ -363,7 +444,6 @@ export function createHunterView(container, level, tuning, id,
         else if (node.material) resources.add(node.material);
       });
       for (const resource of resources) resource.dispose();
-      disposeArena();
       chaseScene.dispose();
       renderer.dispose();
       renderer.domElement.remove();

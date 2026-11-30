@@ -10,7 +10,6 @@ export const FIRST_CHASE_LAYOUT = Object.freeze({
   sightRange: 14,
   memorySeconds: 3,
   catchRadius: 1.2,
-  catchSeconds: 0.15,
   respawnSeconds: 2,
   graceSeconds: 1.25,
 });

@@ -80,13 +80,16 @@ export function createHunterModel(avatar = 'male') {
     }
     legs.push(leg.finish());
   }
+  const gemHand = new THREE.Group();
+  gemHand.position.set(0.063, -0.53, -0.228);
+  arms[1].add(gemHand);
   return {
-    root,
-    animate(time, pace) {
+    root, gemHand,
+    animate(time, pace, carrying) {
       const stride = Math.sin(time * 0.009) * Math.min(1, pace) * 0.55;
       for (let side = 0; side < 2; side++) {
         const swing = side ? stride : -stride;
-        arms[side].rotation.x = -swing;
+        arms[side].rotation.x = carrying && side === 1 ? -1.06 - swing * 0.12 : -swing;
         legs[side].rotation.x = swing;
       }
       body.joint.position.y = Math.sin(time * 0.003) * 0.012 + Math.abs(stride) * 0.05;

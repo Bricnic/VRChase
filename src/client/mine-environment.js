@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { block, facet, sculpt, tube } from './model-kit.js';
+import { block, disposeModel, facet, sculpt, tube } from './model-kit.js';
 
 const assets = {
   wall: new URL('./textures/dark_rock_02-diffuse.jpg', import.meta.url).href,
@@ -12,6 +12,8 @@ const assets = {
 
 export function buildArena(scene, level) {
   const isMine = Boolean(level.outdoors?.length);
+  const arena = new THREE.Group();
+  scene.add(arena);
   const loader = new THREE.TextureLoader();
   const textures = [];
   function load(key, diffuse = true) {
@@ -47,28 +49,28 @@ export function buildArena(scene, level) {
     }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
-    scene.add(mesh);
+    arena.add(mesh);
   }
 
   texturedBox(width, 0.2, depth, x, -0.1, z, floor, 3.3);
   const edgeHeight = isMine ? 4.3 : 2.6;
-  texturedBox(width, edgeHeight, 0.23, x, edgeHeight / 2, minZ - 0.11, wall, 2.6);
-  texturedBox(width, isMine ? 2.2 : edgeHeight, 0.23, x, (isMine ? 2.2 : edgeHeight) / 2, maxZ + 0.11, wall, 2.6);
-  texturedBox(0.23, edgeHeight, depth, minX - 0.11, edgeHeight / 2, z, wall, 2.6);
-  texturedBox(0.23, edgeHeight, depth, maxX + 0.11, edgeHeight / 2, z, wall, 2.6);
+  texturedBox(width, edgeHeight, 0.23, x, edgeHeight / 2, minZ - 0.115, wall, 2.6);
+  texturedBox(width, isMine ? 2.2 : edgeHeight, 0.23, x, (isMine ? 2.2 : edgeHeight) / 2, maxZ + 0.115, wall, 2.6);
+  texturedBox(0.23, edgeHeight, depth, minX - 0.115, edgeHeight / 2, z, wall, 2.6);
+  texturedBox(0.23, edgeHeight, depth, maxX + 0.115, edgeHeight / 2, z, wall, 2.6);
   for (const box of level.obstacles) {
     texturedBox(box.width, box.height, box.depth, box.x, box.height / 2, box.z, wall, 2.4);
   }
 
   scene.background = new THREE.Color(isMine ? 0x344c62 : 0x334f60);
   scene.fog = new THREE.FogExp2(isMine ? 0x344c62 : 0x334f60, isMine ? 0.046 : 0.032);
-  scene.add(new THREE.HemisphereLight(0xc7eaff, 0x69788b, 2.0));
+  arena.add(new THREE.HemisphereLight(0xc7eaff, 0x69788b, 2.0));
   const key = new THREE.DirectionalLight(0xa0c6ef, 1.7);
   key.position.set(-4, 8, 4);
-  scene.add(key);
+  arena.add(key);
   const bounce = new THREE.DirectionalLight(0x9dcddc, 0.65);
   bounce.position.set(4, 3, -9);
-  scene.add(bounce);
+  arena.add(bounce);
 
   if (isMine) {
     const snow = new THREE.MeshStandardMaterial({ color: 0xaecadd, map: load('snow'), roughness: 0.91 });
@@ -85,19 +87,23 @@ export function buildArena(scene, level) {
     texturedBox(width, 0.43, portalZ - minZ, x, 4.0, (portalZ + minZ) / 2, roof, 4.4);
     // The posts sit against the collision openings already authored in the level.
     for (const [cx, cz] of [[0, 6.04], [4.5, -1], [-4.5, -6], [4.5, -14], [-4.5, -25]]
-      .filter(([, z]) => z >= minZ)) {
+      .filter(([cx, cz]) => [-1, 1].every(side => level.obstacles.some(wall =>
+        Math.abs(wall.z - cz) < 0.1 && Math.abs(wall.x - side * wall.width / 2 - (cx + side * 1.5)) < 0.1)))) {
       for (const sign of [-1, 1]) {
         texturedBox(0.33, 3.08, 0.46, cx + sign * 1.56, 1.54, cz + 0.28, timber, 1.6);
       }
       texturedBox(3.53, 0.28, 0.49, cx, 2.96, cz + 0.27, timber, 1.6);
     }
-    dressMine(scene, textures);
+    dressMine(arena, textures);
   } else {
-    const landmark = sculpt(scene, 'warm tunnel marker');
+    const landmark = sculpt(arena, 'warm tunnel marker');
     landmark.add(block(0.7, 1.1, 0.04), 0xe9ad55, [x, 1.35, minZ + 0.005], [0, 0, 0], true);
     landmark.finish();
   }
-  return () => textures.forEach(texture => texture.dispose());
+  return () => {
+    disposeModel(arena);
+    textures.forEach(texture => texture.dispose());
+  };
 }
 
 function dressMine(scene, textures) {

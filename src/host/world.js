@@ -1,13 +1,15 @@
 import { advancePosition } from '../shared/movement.js';
 import { parseMove } from '../shared/protocol.js';
 import { createChase } from './chase.js';
+import { moveDungeonPiece } from './dungeon.js';
 
 export function createWorld(level, tuning, chaseLayout) {
   const players = new Map();
   const stepSeconds = 1 / tuning.tickHz;
   const timeoutTicks = Math.max(1, Math.ceil(tuning.inputTimeoutMs * tuning.tickHz / 1000));
   let tick = 0;
-  const chase = chaseLayout && createChase(level, tuning, chaseLayout, players, resetPlayer);
+  let chase = chaseLayout && createChase(level, tuning, chaseLayout, players, resetPlayer);
+  let layoutRevision = 0;
 
   function resetPlayer(player) {
     player.position = { ...level.spawns[player.slot % level.spawns.length] };
@@ -49,6 +51,7 @@ export function createWorld(level, tuning, chaseLayout) {
   function snapshot() {
     return {
       tick,
+      ...(layoutRevision ? { level, layoutRevision } : {}),
       players: Array.from(players, ([id, player]) => {
         const speedFactor = chase?.speedFactor(id) ?? 1;
         return { id, ...player.position, ackSeq: player.ackSeq, ...(player.name ? { name: player.name } : {}),
@@ -64,5 +67,33 @@ export function createWorld(level, tuning, chaseLayout) {
     return players.delete(id);
   }
 
-  return { addPlayer, removePlayer, queueMove, step, snapshot, chase };
+  function editDungeon(move) {
+    if (chase?.snapshot().round.phase !== 'lobby') return 'The dungeon can only be edited before the first round.';
+    const result = moveDungeonPiece(level, chaseLayout, move, tuning.playerRadius);
+    if (result.error) return result.error;
+    level = result.level;
+    chaseLayout = result.layout;
+    layoutRevision++;
+    chase = createChase(level, tuning, chaseLayout, players, resetPlayer, tick);
+    if (move.kind === 'spawn') {
+      for (const player of players.values()) {
+        if (player.slot % level.spawns.length === move.id) resetPlayer(player);
+      }
+    } else if (move.kind === 'wall') {
+      const wall = level.obstacles.find(obstacle => obstacle.id === move.id);
+      for (const player of players.values()) {
+        const { x, z } = player.position;
+        if (Math.abs(x - wall.x) < wall.width / 2 + tuning.playerRadius &&
+            Math.abs(z - wall.z) < wall.depth / 2 + tuning.playerRadius) resetPlayer(player);
+      }
+    }
+    return null;
+  }
+
+  return {
+    addPlayer, removePlayer, queueMove, step, snapshot, editDungeon,
+    get chase() { return chase; },
+    get level() { return level; },
+    get layoutRevision() { return layoutRevision; },
+  };
 }

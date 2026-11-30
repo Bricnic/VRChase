@@ -39,6 +39,10 @@ export function createSnapshotReceiver() {
     for (const id of message.removed) players.delete(id);
     for (const player of message.players) players.set(player.id, player);
     latestTick = message.tick;
-    return { tick: message.tick, players: [...players.values()], ...(message.chase ? { chase: message.chase } : {}) };
+    return {
+      tick: message.tick, players: [...players.values()],
+      ...(base.level ? { level: base.level, layoutRevision: base.layoutRevision } : {}),
+      ...(message.chase ? { chase: message.chase } : {}),
+    };
   };
 }

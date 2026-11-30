@@ -6,6 +6,7 @@ import { mountLobby } from './lobby.js';
 import { createPeerBridge } from './peer.js';
 import { mountChaseControls } from './chase-controls.js';
 import { mountMineControls } from './mine-controls.js';
+import { mountDungeonControls } from './dungeon-controls.js';
 import './app.css';
 
 const lobbyElement = document.querySelector('#lobby');
@@ -20,6 +21,7 @@ const cue = document.createElement('p');
 cue.id = 'chase-cue';
 const chaseControlsElement = document.createElement('div');
 const mineControlsElement = document.createElement('div');
+const dungeonControlsElement = document.createElement('div');
 const arenaLabel = document.createElement('p');
 arenaLabel.id = 'arena-label';
 toolbar.append(leaveButton, metrics, cue);
@@ -56,7 +58,7 @@ const lobby = mountLobby(lobbyElement, {
     }
   },
 });
-lobbyElement.append(toolbar, arenaLabel, chaseControlsElement, mineControlsElement);
+lobbyElement.append(toolbar, arenaLabel, dungeonControlsElement, chaseControlsElement, mineControlsElement);
 lobby.update({ browserVersion: PROTOCOL_VERSION });
 
 function update(connecting = false, message = '') {
@@ -136,10 +138,18 @@ function handleMessage(message) {
       if (role === 'host') {
         let trapKind = null;
         let monsterKind = null;
+        let dungeonPiece = null;
         const map = createMapView(viewElement, message.level, {
           onPoint(point) {
-            if (monsterKind) send({ type: 'place-monster', kind: monsterKind, ...point });
+            if (dungeonPiece) send({ type: 'edit-dungeon', kind: dungeonPiece.kind, id: dungeonPiece.id, ...point });
+            else if (monsterKind) send({ type: 'place-monster', kind: monsterKind, ...point });
             else if (trapKind) send({ type: 'place-trap', kind: trapKind, ...point });
+          },
+        });
+        const dungeon = mountDungeonControls(dungeonControlsElement, {
+          onSelection(piece) {
+            dungeonPiece = piece;
+            map.setDungeonPiece(piece);
           },
         });
         const chase = mountChaseControls(chaseControlsElement, {
@@ -169,6 +179,11 @@ function handleMessage(message) {
         view = {
           render(snapshot) {
             const state = snapshot.chase;
+            dungeon.update(snapshot.level ?? message.level, state);
+            if (dungeonPiece && state?.round.phase !== 'lobby') {
+              dungeonPiece = null;
+              map.setDungeonPiece(null);
+            }
             const canPlace = state?.round.phase === 'setup' || state?.round.phase === 'live';
             if (trapKind && (!canPlace || state?.traps?.some(trap => trap.kind === trapKind))) {
               trapKind = null;
@@ -186,6 +201,7 @@ function handleMessage(message) {
           destroy() {
             chase.destroy();
             mine.destroy();
+            dungeon.destroy();
             map.destroy();
           },
         };
@@ -197,8 +213,10 @@ function handleMessage(message) {
         if (worldMessage !== receiver || role !== 'hunter') return;
         const hunter = createHunterView(viewElement, message.level, message.tuning, message.id, {
           avatar: message.avatar,
+          initialLayoutRevision: message.layoutRevision,
           onMove: move => send({ type: 'move', ...move }),
           onInteract: () => send({ type: 'interact' }),
+          onTouchGem: contact => send({ type: 'touch-gem', ...contact }),
           onDrop: () => send({ type: 'drop-treasure' }),
           onFlail: () => send({ type: 'flail' }),
           onCue: text => { cue.textContent = text; },

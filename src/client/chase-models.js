@@ -61,16 +61,17 @@ export function createBruteModel() {
   }
   return {
     root,
-    animate(time, pace, hunting) {
+    animate(time, pace, { mode, strike }) {
+      const hunting = mode === 'hunting';
       const stride = Math.sin(time * 0.007) * Math.min(1, pace);
       for (let side = 0; side < 2; side++) {
         const move = (side ? stride : -stride);
-        arms[side].rotation.x = -move * 0.47 + (hunting ? 0.22 : 0);
-        arms[side].rotation.z = (side ? 1 : -1) * (hunting ? 0.09 : 0);
+        arms[side].rotation.x = strike === null ? -move * 0.47 + (hunting ? 0.22 : 0) : strike;
+        arms[side].rotation.z = (side ? 1 : -1) * (strike === null ? (hunting ? 0.09 : 0) : 0.16);
         legs[side].rotation.x = move * 0.36;
       }
       shell.joint.position.y = Math.abs(stride) * 0.055;
-      face.joint.rotation.x = hunting ? 0.18 : Math.sin(time * 0.002) * 0.08;
+      face.joint.rotation.x = strike === null ? (hunting ? 0.18 : Math.sin(time * 0.002) * 0.08) : (strike + 1) * 0.24;
     },
   };
 }
@@ -88,6 +89,38 @@ function chestBarrel() {
     return new THREE.ExtrudeGeometry(section, { depth: width, bevelEnabled: false })
       .translate(0, 0, -width / 2).rotateY(Math.PI / 2);
   };
+}
+
+function cutGem(glow, shade) {
+  const sides = 8;
+  const point = (index, radius, y) => {
+    const angle = index * Math.PI * 2 / sides;
+    return [Math.cos(angle) * radius, y, Math.sin(angle) * radius];
+  };
+  const positions = [], colors = [];
+  const bright = new THREE.Color(glow);
+  const dark = new THREE.Color(shade);
+  function triangle(a, b, c, lightness) {
+    positions.push(...a, ...b, ...c);
+    const tint = dark.clone().lerp(bright, lightness);
+    colors.push(tint.r, tint.g, tint.b, tint.r, tint.g, tint.b, tint.r, tint.g, tint.b);
+  }
+  for (let index = 0; index < sides; index++) {
+    const rim = point(index, 0.22, 0), nextRim = point(index + 1, 0.22, 0);
+    const crown = point(index, 0.115, 0.155), nextCrown = point(index + 1, 0.115, 0.155);
+    const alternating = index % 2 ? 0.27 : 0.65;
+    triangle([0, -0.225, 0], rim, nextRim, alternating + 0.1);
+    triangle(rim, crown, nextRim, alternating);
+    triangle(crown, nextCrown, nextRim, alternating + 0.28);
+    triangle([0, 0.155, 0], nextCrown, crown, 0.97);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, emissive: shade, emissiveIntensity: 0.72, roughness: 0.35, metalness: 0.12,
+  }));
 }
 
 export function createTreasureModels(kind = 'sunstone') {
@@ -153,12 +186,6 @@ export function createTreasureModels(kind = 'sunstone') {
   gem.name = `Cold Mines · ${kind}`;
   const glow = kind === 'moonstone' ? 0x85e1e1 : kind === 'emberstone' ? 0xff8471 : 0xffc86c;
   const shade = kind === 'moonstone' ? 0x4d8b9e : kind === 'emberstone' ? 0xb55742 : 0xc8893d;
-  const jewel = sculpt(gem, 'faceted sunstone and setting');
-  jewel.add(new THREE.OctahedronGeometry(0.235).scale(0.85, 1.22, 0.85), glow,
-    [0, 0.023, 0], [0, 0.3, 0], true);
-  jewel.add(new THREE.OctahedronGeometry(0.197).scale(0.88, 1.16, 0.90), shade,
-    [0, 0.027, 0], [0.48, 0.2, 0]);
-  jewel.add(new THREE.TorusGeometry(0.176, 0.024, 5, 8), brass, [0, -0.03, 0], [Math.PI / 2, 0, 0]);
-  jewel.finish();
+  gem.add(cutGem(glow, shade));
   return { chest, lid, gem };
 }

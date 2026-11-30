@@ -14,6 +14,7 @@ function makeMarker(kind) {
   ring.position.y = 0.012;
   group.add(ring);
   const parts = sculpt(group, kind === 'alarm' ? 'mechanical bell alarm' : 'spring jaw snare');
+  const jaws = [];
   const iron = 0x364853, brass = 0x9c7651, steel = 0x83949a;
 
   if (kind === 'alarm') {
@@ -35,28 +36,43 @@ function makeMarker(kind) {
     plate.position.y = 0.079;
     group.add(plate);
     for (const sign of [-1, 1]) {
+      const jaw = sculpt(group, 'hinged snare jaw', [0, 0.12, 0]);
       const points = [-0.3, -0.23, -0.13, 0, 0.13, 0.23, 0.3].map(x =>
-        [x, 0.12, sign * (0.13 + 0.153 * (1 - Math.abs(x) / 0.3))]);
+        [x, 0, sign * (0.07 + 0.213 * (1 - Math.abs(x) / 0.3))]);
+      for (const side of [-1, 1]) {
+        jaw.add(tube([side * 0.3, 0, sign * 0.07], [side * 0.307, 0, 0], 0.036, 0.036, 6), steel);
+      }
       for (let index = 1; index < points.length; index++) {
-        parts.add(tube(points[index - 1], points[index], 0.038, 0.039, 6), steel);
+        jaw.add(tube(points[index - 1], points[index], 0.038, 0.039, 6), steel);
         if (index < points.length - 1) {
           const [x, y, z] = points[index];
-          parts.add(tube([x, y + 0.008, z], [x, y + 0.071, z - sign * 0.048], 0.006, 0.036, 4), steel);
+          jaw.add(tube([x, y + 0.008, z], [x, y + 0.071, z - sign * 0.048], 0.006, 0.036, 4), steel);
         }
       }
+      jaws.push({ sign, hinge: jaw.finish() });
       parts.add(new THREE.TorusGeometry(0.075, 0.023, 6, 12), brass, [sign * 0.307, 0.1, 0], [0, Math.PI / 2, 0]);
     }
   }
   parts.finish();
 
   group.visible = false;
-  return { group, ring, signal };
+  return { group, ring, signal, jaws };
 }
 
 export function createTrapView(scene) {
   const markers = { alarm: makeMarker('alarm'), snare: makeMarker('snare') };
   scene.add(markers.alarm.group, markers.snare.group);
-  return function update(snapshot) {
+  let snareAge = Infinity;
+  let receivedAt = 0;
+
+  function poseSnare(age) {
+    const travel = Math.min(1, age / 0.16);
+    for (const { sign, hinge } of markers.snare.jaws) {
+      hinge.rotation.x = -sign * 1.42 * travel * travel;
+    }
+  }
+
+  function update(snapshot) {
     const chase = snapshot.chase;
     const live = chase?.round.phase === 'live';
     for (const [kind, marker] of Object.entries(markers)) {
@@ -66,6 +82,11 @@ export function createTrapView(scene) {
       marker.group.position.set(trap.x, 0, trap.z);
       const event = chase.trapEvents?.find(item => item.kind === kind);
       const age = event ? (snapshot.tick - event.tick) / chase.tickHz : Infinity;
+      if (kind === 'snare') {
+        snareAge = trap.spent ? Math.max(0, age) : 0;
+        receivedAt = trap.spent ? performance.now() : 0;
+        poseSnare(snareAge);
+      }
       const burst = Math.max(0, 1 - age / 0.55);
       marker.ring.scale.setScalar(1 + burst * 0.28);
       const color = trap.spent && !burst ? inactiveColor : colors[kind];
@@ -73,7 +94,13 @@ export function createTrapView(scene) {
       marker.ring.material.opacity = trap.spent ? 0.35 + burst * 0.6 : 0.75;
       marker.signal.color.set(color);
     }
-  };
+  }
+  function frame() {
+    if (markers.snare.group.visible && receivedAt) {
+      poseSnare(snareAge + (performance.now() - receivedAt) / 1000);
+    }
+  }
+  return { update, frame };
 }
 
 export function createTrapAudio() {

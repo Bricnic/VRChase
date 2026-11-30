@@ -148,8 +148,8 @@ export const GRAYBOX_LEVEL = deepFreeze({
   ],
   obstacles: [
     { id: 'center-block', x: 0, z: 0, width: 4, depth: 2, height: 1.2 },
-    { id: 'west-pillar', x: -7, z: 0, width: 1.5, depth: 1.5, height: 2.5 },
-    { id: 'east-pillar', x: 7, z: 0, width: 1.5, depth: 1.5, height: 2.5 },
+    { id: 'west-pillar', x: -7, z: 0, width: 2, depth: 2, height: 2.5 },
+    { id: 'east-pillar', x: 7, z: 0, width: 2, depth: 2, height: 2.5 },
     { id: 'north-cover', x: -4, z: -5, width: 3, depth: 1, height: 1 },
     { id: 'south-cover', x: 4, z: 5, width: 3, depth: 1, height: 1 },
   ],

@@ -69,8 +69,10 @@ export function createChaseInput({ onInteract, onDrop, keyboardTarget } = {}) {
     }
   };
 
-  const handleSelect = () => {
-    interact();
+  const handleSelect = event => {
+    const hand = event?.inputSource?.handedness;
+    if (hand) interact(hand);
+    else interact();
   };
   const handleSqueeze = () => {
     drop();

@@ -1,10 +1,12 @@
 import { TRAP_TRIGGER_RADIUS } from '../shared/trap-rules.js';
 import { hunterLabel } from '../shared/hunter-names.js';
+import { DUNGEON_GRID_STEP } from '../shared/dungeon-grid.js';
 
 const BACKGROUND = '#0c141c';
 const FLOOR = '#15222e';
 const FLOOR_BORDER = '#3d5a6b';
-const GRID = 'rgba(148, 196, 210, 0.12)';
+const GRID = 'rgba(148, 196, 210, 0.1)';
+const MAJOR_GRID = 'rgba(148, 196, 210, 0.22)';
 const OBSTACLE_FILL = '#2a4b5c';
 const OBSTACLE_STROKE = '#6fa9bd';
 const SPAWN_STROKE = '#4e8a99';
@@ -12,7 +14,6 @@ const PLAYER_FILL = '#f0b64c';
 const PLAYER_STROKE = '#101820';
 const PLAYER_DIR = '#ffffff';
 const LABEL_FILL = '#ffffff';
-const GRID_STEP_M = 2;
 const PADDING_PX = 14;
 
 function isFiniteNumber(value) {
@@ -61,8 +62,8 @@ export function createMapView(container, level, { onPoint } = {}) {
   ) {
     throw new TypeError('createMapView requires a level with valid bounds');
   }
-  const obstacles = sanitizeObstacles(level.obstacles);
-  const spawns = sanitizeSpawns(level.spawns);
+  let obstacles = sanitizeObstacles(level.obstacles);
+  let spawns = sanitizeSpawns(level.spawns);
 
   const doc = container.ownerDocument ?? globalThis.document;
   if (!doc || typeof doc.createElement !== 'function') {
@@ -74,7 +75,7 @@ export function createMapView(container, level, { onPoint } = {}) {
     canvas.style.width = '100%';
     canvas.style.height = '100%';
   }
-  if ('ariaLabel' in canvas) canvas.ariaLabel = 'Top-down graybox map';
+  if ('ariaLabel' in canvas) canvas.ariaLabel = 'Dungeon overview';
   container.appendChild(canvas);
 
   const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
@@ -86,6 +87,8 @@ export function createMapView(container, level, { onPoint } = {}) {
   let chase = null;
   let trapKind = null;
   let monsterKind = null;
+  let dungeonPiece = null;
+  let layoutRevision;
   let lastTick = Number.NEGATIVE_INFINITY;
   let destroyed = false;
   let observer = null;
@@ -121,17 +124,17 @@ export function createMapView(container, level, { onPoint } = {}) {
     if (typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function drawGrid(v) {
-    ctx.strokeStyle = GRID;
+  function drawGrid(v, step, color) {
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    const x0 = Math.ceil(bounds.minX / GRID_STEP_M) * GRID_STEP_M;
-    for (let wx = x0; wx <= bounds.maxX; wx += GRID_STEP_M) {
+    const x0 = Math.ceil(bounds.minX / step) * step;
+    for (let wx = x0; wx <= bounds.maxX; wx += step) {
       ctx.moveTo(v.x(wx), v.floor.y);
       ctx.lineTo(v.x(wx), v.floor.y + v.floor.h);
     }
-    const z0 = Math.ceil(bounds.minZ / GRID_STEP_M) * GRID_STEP_M;
-    for (let wz = z0; wz <= bounds.maxZ; wz += GRID_STEP_M) {
+    const z0 = Math.ceil(bounds.minZ / step) * step;
+    for (let wz = z0; wz <= bounds.maxZ; wz += step) {
       ctx.moveTo(v.floor.x, v.y(wz));
       ctx.lineTo(v.floor.x + v.floor.w, v.y(wz));
     }
@@ -139,7 +142,7 @@ export function createMapView(container, level, { onPoint } = {}) {
   }
 
   function drawSpawns(v) {
-    for (const s of spawns) {
+    for (const [index, s] of spawns.entries()) {
       const cx = v.x(s.x);
       const cy = v.y(s.z);
       ctx.beginPath();
@@ -153,6 +156,13 @@ export function createMapView(container, level, { onPoint } = {}) {
         ctx.lineTo(cx - Math.sin(s.yaw) * 8, cy - Math.cos(s.yaw) * 8);
         ctx.stroke();
       }
+      if (chase?.round.phase === 'lobby') {
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#a7d9e3';
+        ctx.fillText(String(index + 1), cx + 8, cy);
+      }
     }
   }
 
@@ -164,7 +174,7 @@ export function createMapView(container, level, { onPoint } = {}) {
       ctx.rect(rx, rz, o.width * v.scale, o.depth * v.scale);
       ctx.fillStyle = OBSTACLE_FILL;
       ctx.fill();
-      ctx.strokeStyle = OBSTACLE_STROKE;
+      ctx.strokeStyle = dungeonPiece?.kind === 'wall' && dungeonPiece.id === o.id ? '#ffb020' : OBSTACLE_STROKE;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -213,7 +223,7 @@ export function createMapView(container, level, { onPoint } = {}) {
   }
 
   function drawChase(v) {
-    if (!chase || chase.round.phase === 'lobby') return;
+    if (!chase) return;
     const { exit } = chase;
     ctx.beginPath();
     ctx.arc(v.x(exit.x), v.y(exit.z), exit.radius * v.scale, 0, Math.PI * 2);
@@ -226,6 +236,18 @@ export function createMapView(container, level, { onPoint } = {}) {
       if (treasure.mode !== 'banked') {
         ctx.fillStyle = '#ffd276';
         ctx.fillRect(v.x(treasure.x) - 3, v.y(treasure.z) - 3, 6, 6);
+      }
+    }
+    if (dungeonPiece && dungeonPiece.kind !== 'wall') {
+      const anchor = dungeonPiece.kind === 'spawn' ? spawns[dungeonPiece.id] : dungeonPiece.kind === 'exit' ? exit :
+        chase.treasures.find(item => item.id === dungeonPiece.id)?.anchor;
+      if (anchor) {
+        ctx.beginPath();
+        const size = dungeonPiece.kind === 'exit' ? Math.max(11, exit.radius * v.scale + 4) : 10;
+        ctx.arc(v.x(anchor.x), v.y(anchor.z), size, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffb020';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
     }
     for (const actor of chase.monsters ?? []) {
@@ -285,7 +307,8 @@ export function createMapView(container, level, { onPoint } = {}) {
     ctx.fillStyle = FLOOR;
     ctx.fill();
     ctx.clip();
-    drawGrid(v);
+    drawGrid(v, DUNGEON_GRID_STEP, GRID);
+    drawGrid(v, 4 * DUNGEON_GRID_STEP, MAJOR_GRID);
     ctx.restore();
     ctx.beginPath();
     ctx.rect(v.floor.x, v.floor.y, v.floor.w, v.floor.h);
@@ -315,11 +338,16 @@ export function createMapView(container, level, { onPoint } = {}) {
     }
     players = sanitizePlayers(snapshot.players);
     chase = snapshot.chase;
+    if (snapshot.level && snapshot.layoutRevision !== layoutRevision) {
+      obstacles = sanitizeObstacles(snapshot.level.obstacles);
+      spawns = sanitizeSpawns(snapshot.level.spawns);
+      layoutRevision = snapshot.layoutRevision;
+    }
     draw();
   }
 
   function clickMap(event) {
-    if ((!trapKind && !monsterKind) || !onPoint) return;
+    if ((!trapKind && !monsterKind && !dungeonPiece) || !onPoint) return;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const v = view();
@@ -332,13 +360,19 @@ export function createMapView(container, level, { onPoint } = {}) {
 
   function setTrapKind(kind) {
     trapKind = kind;
-    if (canvas.style) canvas.style.cursor = kind || monsterKind ? 'crosshair' : '';
+    if (canvas.style) canvas.style.cursor = kind || monsterKind || dungeonPiece ? 'crosshair' : '';
     draw();
   }
 
   function setMonsterKind(kind) {
     monsterKind = kind;
-    if (canvas.style) canvas.style.cursor = kind || trapKind ? 'crosshair' : '';
+    if (canvas.style) canvas.style.cursor = kind || trapKind || dungeonPiece ? 'crosshair' : '';
+  }
+
+  function setDungeonPiece(piece) {
+    dungeonPiece = piece;
+    if (canvas.style) canvas.style.cursor = piece || trapKind || monsterKind ? 'crosshair' : '';
+    draw();
   }
 
   function destroy() {
@@ -382,5 +416,5 @@ export function createMapView(container, level, { onPoint } = {}) {
     }
   }
 
-  return { render, setTrapKind, setMonsterKind, destroy };
+  return { render, setTrapKind, setMonsterKind, setDungeonPiece, destroy };
 }
