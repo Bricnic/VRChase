@@ -31,6 +31,8 @@ let ready;
 let latest;
 let role = 'idle';
 let currentCode = '';
+let attemptedCode = '';
+let hostVersion = null;
 let currentHunterLabel = '';
 let canEnterVr = false;
 let fastPath = false;
@@ -55,10 +57,14 @@ const lobby = mountLobby(lobbyElement, {
   },
 });
 lobbyElement.append(toolbar, arenaLabel, chaseControlsElement, mineControlsElement);
+lobby.update({ browserVersion: PROTOCOL_VERSION });
 
 function update(connecting = false, message = '') {
   document.body.dataset.role = role;
-  lobby.update({ role, code: currentCode, hunterLabel: currentHunterLabel, canEnterVr, connecting, message });
+  lobby.update({
+    role, code: currentCode, attemptedCode, hostVersion,
+    hunterLabel: currentHunterLabel, canEnterVr, connecting, message,
+  });
   leaveButton.textContent = role === 'host' ? 'End room' : 'Leave room';
 }
 
@@ -245,10 +251,14 @@ function connect() {
       const message = JSON.parse(event.data);
       if (message.type === 'hello') {
         clearTimeout(timeout);
-        if (message.version === PROTOCOL_VERSION) resolve();
-        else {
-          reject(new Error('This browser and host use different builds. Reload the page.'));
+        hostVersion = Number.isSafeInteger(message.version) ? message.version : null;
+        if (hostVersion === PROTOCOL_VERSION) {
+          lobby.update({ hostVersion });
+          resolve();
+        } else {
+          socket = ready = undefined;
           connection.close();
+          reject(new Error('This browser and host use incompatible protocol versions.'));
         }
       } else {
         handleMessage(message);
@@ -256,8 +266,10 @@ function connect() {
     });
     connection.addEventListener('close', () => {
       clearTimeout(timeout);
-      socket = ready = undefined;
-      if (role !== 'idle') clearRoom('Lost connection to the host.');
+      if (socket === connection) {
+        socket = ready = undefined;
+        if (role !== 'idle') clearRoom('Lost connection to the host.');
+      }
       reject(new Error('Could not reach the host. Check the address and try again.'));
     });
   });
@@ -266,6 +278,8 @@ function connect() {
 
 async function request(message) {
   if (role !== 'idle') return;
+  attemptedCode = message.type === 'join' ? message.code : '';
+  if (!ready) hostVersion = null;
   update(true, 'Connecting…');
   try {
     await connect();

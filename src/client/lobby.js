@@ -45,6 +45,9 @@ export function mountLobby(container, handlers = {}) {
   const state = {
     role: 'idle',
     code: '',
+    attemptedCode: '',
+    browserVersion: null,
+    hostVersion: null,
     hunterLabel: '',
     message: '',
     canEnterVr: false,
@@ -157,6 +160,15 @@ export function mountLobby(container, handlers = {}) {
   messageEl.setAttribute('aria-live', 'polite');
   messageEl.textContent = '';
 
+  const versions = doc.createElement('div');
+  versions.className = 'vr-lobby__versions';
+  const browserVersion = doc.createElement('div');
+  browserVersion.className = 'vr-lobby__browser-version';
+  const hostVersion = doc.createElement('div');
+  hostVersion.className = 'vr-lobby__host-version';
+  versions.appendChild(browserVersion);
+  versions.appendChild(hostVersion);
+
   const vrButton = doc.createElement('button');
   vrButton.className = 'vr-lobby__button vr-lobby__vr';
   vrButton.type = 'button';
@@ -169,6 +181,7 @@ export function mountLobby(container, handlers = {}) {
   root.appendChild(actions);
   root.appendChild(share);
   root.appendChild(messageEl);
+  root.appendChild(versions);
   root.appendChild(vrButton);
   container.appendChild(root);
 
@@ -218,6 +231,9 @@ export function mountLobby(container, handlers = {}) {
   function update(next = {}) {
     if (next && ROLES.has(next.role)) state.role = next.role;
     if (next && next.code !== undefined) state.code = normalizeCode(next.code);
+    if (next && next.attemptedCode !== undefined) state.attemptedCode = normalizeCode(next.attemptedCode);
+    if (next && next.browserVersion !== undefined) state.browserVersion = next.browserVersion;
+    if (next && next.hostVersion !== undefined) state.hostVersion = next.hostVersion;
     if (next && next.hunterLabel !== undefined) state.hunterLabel = next.hunterLabel;
     if (next && next.message !== undefined) state.message = String(next.message ?? '');
     if (next && next.canEnterVr !== undefined) state.canEnterVr = Boolean(next.canEnterVr);
@@ -232,6 +248,12 @@ export function mountLobby(container, handlers = {}) {
 
     shareCode.textContent = state.code;
     setHidden(share, state.code.length === 0);
+
+    const versionCode = state.code || state.attemptedCode;
+    const hostLabel = versionCode ? `Host protocol (room code ${versionCode})` : 'Host protocol';
+    const hostValue = state.hostVersion ?? (state.connecting ? 'Checking…' : 'Unavailable');
+    browserVersion.textContent = `Browser client protocol · ${state.browserVersion ?? 'Unavailable'}`;
+    hostVersion.textContent = `${hostLabel} · ${hostValue}`;
 
     // Server-driven message replaces any inline validation text.
     // Never touch the join input here so typed codes survive failed lookups.
