@@ -29,7 +29,7 @@ This creates an ignored, self-signed development certificate for that LAN addres
 
 1. Open the local address on the desktop and Quest with internet access off. Create a room on desktop. From the Quest, try a wrong code, then join using the displayed code.
 2. Select **Enter VR**. Check that looking around responds directly to your head and the floor sits at the expected height. Use the left stick to walk and the right stick to snap turn. Confirm the desktop map follows the hunter and that collision stops thumbstick movement at walls.
-3. Walk and turn around the graybox for at least one minute. Stop if you feel discomfort. On exit, record the FPS, lowest one-second FPS, worst frame, draw calls, and triangles displayed under the room panel. Target 72 fps sustained with no sustained drops. Use a headset performance capture if the result is borderline or the test feels uneven.
+3. Walk and turn around the graybox for at least one minute. Stop if you feel discomfort. On exit, record the FPS, lowest one-second FPS, worst frame, draw calls, and triangles displayed under the room panel. The meter excludes XR visibility pauses and reports unclassified gaps of five seconds or more separately. Target 72 fps sustained with no sustained drops. Use a headset performance capture if the result is borderline or the test feels uneven.
 4. Record whether you saw **Direct LAN updates** or **WebSocket updates**. End the desktop room and verify that the headset returns to the join screen.
 
 **M0 discovery scope.** After opening the desktop’s LAN address, room lookup and play are entirely local. This candidate uses a directory served by that address. Zero-configuration multicast discovery from the headset browser remains open.

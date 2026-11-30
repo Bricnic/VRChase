@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { advancePosition } from '../shared/movement.js';
+import { createFrameMonitor } from './frame-monitor.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -72,9 +73,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   let target = null;
   let position = null;
   let lastAck = 0;
-  let sample = { start: 0, frames: 0, sum: 0, worst: 0 };
-  let lowestFps = Infinity;
-  let peakFrameMs = 0;
+  let frameMonitor = null;
 
   const resize = () => {
     if (renderer.xr.isPresenting) return;
@@ -158,26 +157,12 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     };
   }
 
-  function trackFrame(now, frameMs) {
-    if (!session || !frameMs) return;
-    if (!sample.start) sample.start = now - frameMs;
-    sample.frames++;
-    sample.sum += frameMs;
-    sample.worst = Math.max(sample.worst, frameMs);
-    if (now - sample.start < 1000) return;
-    const fps = sample.frames * 1000 / sample.sum;
-    lowestFps = Math.min(lowestFps, fps);
-    peakFrameMs = Math.max(peakFrameMs, sample.worst);
+  function trackFrame(now) {
+    if (session?.visibilityState !== 'visible' || !frameMonitor) return;
+    const rate = frameMonitor.record(now);
+    if (!rate) return;
     const { calls, triangles } = renderer.info.render;
-    onStats({
-      fps,
-      lowestFps,
-      worstMs: peakFrameMs,
-      targetHz: session.frameRate ?? 72,
-      calls,
-      triangles,
-    });
-    sample = { start: now, frames: 0, sum: 0, worst: 0 };
+    onStats({ ...rate, targetHz: session.frameRate ?? 72, calls, triangles });
   }
 
   renderer.setAnimationLoop((time, frame) => {
@@ -210,7 +195,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       mesh.position.z += (player.z - mesh.position.z) * weight;
     }
     renderer.render(scene, camera);
-    trackFrame(time, frameMs);
+    trackFrame(time);
   });
 
   let disposed = false;
@@ -227,8 +212,14 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
         return;
       }
       session = requested;
+      function visibilityChanged() {
+        frameMonitor?.pause();
+      }
+      requested.addEventListener('visibilitychange', visibilityChanged);
       requested.addEventListener('end', () => {
+        requested.removeEventListener('visibilitychange', visibilityChanged);
         session = null;
+        frameMonitor = null;
         lastFrame = 0;
         lastSent = -Infinity;
         if (disposed) return;
@@ -246,9 +237,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       }
       lastFrame = 0;
       lastSent = -Infinity;
-      sample = { start: 0, frames: 0, sum: 0, worst: 0 };
-      lowestFps = Infinity;
-      peakFrameMs = 0;
+      frameMonitor = createFrameMonitor();
       onSession(true);
     },
     destroy() {

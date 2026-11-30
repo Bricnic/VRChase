@@ -60,7 +60,7 @@ function updateMetrics() {
   if (role !== 'hunter') return;
   const path = fastPath ? 'Direct LAN updates' : 'WebSocket updates';
   metrics.textContent = stats
-    ? `${path} · ${stats.fps.toFixed(1)} fps / ${stats.targetHz} Hz · ${stats.lowestFps.toFixed(1)} lowest 1s fps · ${stats.worstMs.toFixed(1)} ms worst frame · ${stats.calls} draw calls · ${stats.triangles} triangles`
+    ? `${path} · ${stats.fps.toFixed(1)} fps / ${stats.targetHz} Hz · ${stats.lowestFps.toFixed(1)} lowest 1s fps · ${stats.worstMs.toFixed(1)} ms worst frame · ${stats.calls} draw calls · ${stats.triangles} triangles${stats.longGaps ? ` · ${stats.longGaps} unclassified gaps ≥5s` : ''}`
     : `${path} · ${inVr ? 'Measuring headset frames' : 'Desktop preview: WASD and arrow keys'}`;
   metrics.dataset.transport = fastPath ? 'rtc' : 'ws';
 }
@@ -128,6 +128,7 @@ function handleMessage(message) {
           onSession(active) {
             if (role !== 'hunter') return;
             inVr = active;
+            if (active) stats = undefined;
             update(false, active ? 'In VR.' : 'VR session ended.');
             updateMetrics();
           },
