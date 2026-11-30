@@ -23,7 +23,7 @@ function deepFreeze(value) {
 
 export const COLD_MINES_LEVEL = deepFreeze({
   id: 'cold-mines-graybox',
-  name: 'Cold Mines Graybox',
+  name: 'Cold Mines',
   bounds: { minX: -15, maxX: 15, minZ: -12, maxZ: 12 },
   spawns: [
     { x: -4, z: 9, yaw: 0 },

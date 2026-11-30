@@ -2,6 +2,8 @@
 
 A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. The default M2 scenario is Cold Mines, with a campfire, heat, traps, a brute, treasure, and extraction. One hunter is enough to start.
 
+The [visual asset register](docs/visual-assets.md) lists the original models and the Poly Haven materials shipped with the game.
+
 ## Run on desktop
 
 Use Node 22.12 or newer.

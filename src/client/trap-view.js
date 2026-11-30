@@ -7,9 +7,9 @@ const inactiveColor = 0x8babb6;
 function makeMarker(kind) {
   const group = new THREE.Group();
   const metal = new THREE.MeshLambertMaterial({ color: 0x2c414d });
-  const signal = new THREE.MeshBasicMaterial({ color: colors[kind] });
+  const signal = new THREE.MeshBasicMaterial({ color: colors[kind], toneMapped: false });
   const ring = new THREE.Mesh(new THREE.RingGeometry(TRAP_TRIGGER_RADIUS - 0.035, TRAP_TRIGGER_RADIUS, 32),
-    new THREE.MeshBasicMaterial({ color: colors[kind], transparent: true, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ color: colors[kind], transparent: true, depthWrite: false, toneMapped: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.012;
   group.add(ring);

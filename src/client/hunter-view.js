@@ -5,49 +5,15 @@ import { chaseCue, createChaseInput } from './chase-input.js';
 import { createChaseScene } from './chase-scene.js';
 import { coldCue, createColdEffects } from './cold-effects.js';
 import { createTrapAudio, createTrapView } from './trap-view.js';
+import { createHunterModel, createMitten } from './hunter-model.js';
+import { buildArena } from './mine-environment.js';
+import { disposeModel } from './model-kit.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
 const TURN_STEP = Math.PI / 6;
 const wrapYaw = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 const deadzone = value => Math.abs(value) < 0.2 ? 0 : value;
-
-function makeLevel(scene, level) {
-  const { minX, maxX, minZ, maxZ } = level.bounds;
-  const floorMaterial = new THREE.MeshLambertMaterial({ color: 0x355763 });
-  const wallMaterial = new THREE.MeshLambertMaterial({ color: 0x566c79 });
-  const x = (minX + maxX) / 2;
-  const z = (minZ + maxZ) / 2;
-  const width = maxX - minX;
-  const depth = maxZ - minZ;
-  function box(w, h, d, x, y, z, material) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-  }
-  box(width, 0.2, depth, x, -0.1, z, floorMaterial);
-  box(width, 1.8, 0.15, x, 0.9, minZ - 0.075, wallMaterial);
-  box(width, 1.8, 0.15, x, 0.9, maxZ + 0.075, wallMaterial);
-  box(0.15, 1.8, depth, minX - 0.075, 0.9, z, wallMaterial);
-  box(0.15, 1.8, depth, maxX + 0.075, 0.9, z, wallMaterial);
-  const snow = new THREE.MeshLambertMaterial({ color: 0x71919d });
-  for (const zone of level.outdoors ?? []) {
-    box(zone.maxX - zone.minX, 0.015, zone.maxZ - zone.minZ,
-      (zone.minX + zone.maxX) / 2, -0.005, (zone.minZ + zone.maxZ) / 2, snow);
-  }
-  if (!level.outdoors?.length) snow.dispose();
-  for (const item of level.obstacles) {
-    box(item.width, item.height, item.depth, item.x, item.height / 2, item.z, wallMaterial);
-  }
-  const gridSize = Math.max(width, depth);
-  const grid = new THREE.GridHelper(gridSize, Math.ceil(gridSize), 0x728e92, 0x436772);
-  grid.position.set(x, 0.004, z);
-  scene.add(grid);
-  // One world-fixed marker gives players a reference while turning.
-  const landmark = new THREE.MeshLambertMaterial({ color: 0xe9ad55 });
-  box(0.7, 1.1, 0.04, x, 1.35, minZ + 0.005, landmark);
-  scene.add(new THREE.HemisphereLight(0xd5f1ff, 0x586068, 2.5));
-}
 
 function readThumbstick(session, hand) {
   const axes = [...session.inputSources].find(source => source.handedness === hand)?.gamepad?.axes;
@@ -61,23 +27,35 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.setClearColor(0x182d38);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.23;
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
-  makeLevel(scene, level);
+  const disposeArena = buildArena(scene, level);
   const rig = new THREE.Group();
   scene.add(rig);
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120);
   camera.position.y = 1.65;
   rig.add(camera);
+  for (let index = 0; index < 2; index++) {
+    const grip = renderer.xr.getControllerGrip(index);
+    const left = createMitten(-1);
+    const right = createMitten(1);
+    function setHand(event) {
+      left.visible = event.data.handedness === 'left';
+      right.visible = !left.visible;
+    }
+    left.visible = right.visible = false;
+    grip.add(left, right);
+    grip.addEventListener('connected', setHand);
+    rig.add(grip);
+  }
   const chaseScene = createChaseScene(scene, camera, id);
   const coldEffects = createColdEffects(THREE, scene);
   const updateTraps = createTrapView(scene);
   const trapAudio = createTrapAudio();
   const heardTraps = new Set();
   const chaseInput = createChaseInput({ onInteract, onDrop });
-  const geometry = new THREE.CapsuleGeometry(0.3, 1.1, 3, 8);
-  const material = new THREE.MeshLambertMaterial({ color: 0xe1ad63 });
   const remote = new Map();
   const keys = new Set();
   let yaw = 0;
@@ -177,11 +155,12 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       seen.add(player.id);
       let record = remote.get(player.id);
       if (!record) {
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.set(player.x, 0.85, player.z);
-        record = { mesh };
+        const model = createHunterModel();
+        model.root.position.set(player.x, 0, player.z);
+        model.root.rotation.y = player.yaw;
+        record = { model, mesh: model.root };
         remote.set(player.id, record);
-        scene.add(mesh);
+        scene.add(model.root);
       }
       record.target = player;
       record.mesh.visible = !chase?.respawning.includes(player.id);
@@ -190,7 +169,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     caught = nextCaught;
     for (const [playerId, record] of remote) {
       if (!seen.has(playerId)) {
-        scene.remove(record.mesh);
+        disposeModel(record.mesh);
         remote.delete(playerId);
       }
     }
@@ -265,10 +244,13 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       rig.position.set(position.x, 0, position.z);
       rig.rotation.y = yaw;
     }
-    for (const { mesh, target: player } of remote.values()) {
+    for (const { mesh, model, target: player } of remote.values()) {
       const weight = Math.min(1, dt * 12);
-      mesh.position.x += (player.x - mesh.position.x) * weight;
-      mesh.position.z += (player.z - mesh.position.z) * weight;
+      const dx = player.x - mesh.position.x, dz = player.z - mesh.position.z;
+      mesh.position.x += dx * weight;
+      mesh.position.z += dz * weight;
+      mesh.rotation.y += wrapYaw(player.yaw - mesh.rotation.y) * weight;
+      model.animate(time, Math.hypot(dx, dz) * 4);
     }
     const blackout = caught || teleport ? 1 : Math.max(0, Math.min(1, 1 - (time - revealAt) / 180));
     chaseScene.frame(time, dt, revealAt || caught ? blackout : 0);
@@ -334,13 +316,14 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', clearKeys);
-      const resources = new Set([geometry, material]);
+      const resources = new Set();
       scene.traverse(node => {
         if (node.geometry) resources.add(node.geometry);
         if (Array.isArray(node.material)) for (const resource of node.material) resources.add(resource);
         else if (node.material) resources.add(node.material);
       });
       for (const resource of resources) resource.dispose();
+      disposeArena();
       chaseScene.dispose();
       renderer.dispose();
       renderer.domElement.remove();
