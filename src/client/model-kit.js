@@ -15,7 +15,7 @@ export function tube(start, end, top, bottom, sides = 7) {
 }
 
 // Each articulating part occupies one draw call for its matte surfaces and one for its glow.
-export function sculpt(parent, name, origin = [0, 0, 0]) {
+export function sculpt(parent, name, origin = [0, 0, 0], { flatShading = true } = {}) {
   const joint = new THREE.Group();
   joint.name = name;
   joint.position.set(...origin);
@@ -39,7 +39,7 @@ export function sculpt(parent, name, origin = [0, 0, 0]) {
     if (opaque.length) {
       const geometry = mergeGeometries(opaque);
       joint.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        vertexColors: true, flatShading: true, roughness: 0.83,
+        vertexColors: true, flatShading, roughness: 0.83,
       })));
     }
     if (luminous.length) {
