@@ -1,6 +1,6 @@
 # Cold Mines visual assets
 
-The hunter, mittens, cave brute, hinged chest, and sunstone are original Three.js models in [hunter-model.js](../src/client/hunter-model.js) and [chase-models.js](../src/client/chase-models.js). The articulated joints drive gameplay animation. Surfaces are batched by part and use vertex colors so the hero models require no additional image downloads.
+The male and female hunters, matching mittens, cave brute, hinged chest, and sunstone are original Three.js models in [hunter-model.js](../src/client/hunter-model.js) and [chase-models.js](../src/client/chase-models.js). The hunters share their articulated joints and movement animations. Surfaces are batched by part and use vertex colors so the hero models require no additional image downloads.
 
 | Material | Poly Haven source | Runtime maps |
 | --- | --- | --- |

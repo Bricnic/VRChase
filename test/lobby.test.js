@@ -150,15 +150,17 @@ function mount(handlers = {}) {
 }
 
 describe('lobby contract', () => {
-  it('submits the optional name and shows the server assigned player label', () => {
+  it('submits the optional name and selected character and shows the server assigned player label', () => {
     const joined = [];
     const { api, q } = mount({ onJoin: (...args) => joined.push(args) });
     q('.vr-lobby__input').value = 'bcdf';
     q('.vr-lobby__name').value = '  Jules  ';
+    q('.vr-lobby__character').value = 'female';
     q('.vr-lobby__join').submit();
-    assert.deepEqual(joined, [['BCDF', 'Jules']]);
+    assert.deepEqual(joined, [['BCDF', 'Jules', 'female']]);
     api.update({ message: 'Room not found.' });
     assert.equal(q('.vr-lobby__name').value, '  Jules  ');
+    assert.equal(q('.vr-lobby__character').value, 'female');
     api.update({ role: 'hunter', hunterLabel: 'Player 2 · Jules (1)' });
     assert.equal(q('.vr-lobby__role').textContent, 'Player 2 · Jules (1)');
   });

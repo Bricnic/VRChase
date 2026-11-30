@@ -46,7 +46,7 @@ const errors = {
 
 const lobby = mountLobby(lobbyElement, {
   onHost: () => void request({ type: 'host' }),
-  onJoin: (code, name) => void request({ type: 'join', code, name }),
+  onJoin: (code, name, avatar) => void request({ type: 'join', code, name, avatar }),
   onEnterVr: async () => {
     if (!canEnterVr || !view || inVr) return;
     try { await view.enterVr(); } catch (error) {
@@ -170,6 +170,7 @@ function handleMessage(message) {
       void import('./hunter-view.js').then(({ createHunterView }) => {
         if (worldMessage !== receiver || role !== 'hunter') return;
         const hunter = createHunterView(viewElement, message.level, message.tuning, message.id, {
+          avatar: message.avatar,
           onMove: move => send({ type: 'move', ...move }),
           onInteract: () => send({ type: 'interact' }),
           onDrop: () => send({ type: 'drop-treasure' }),

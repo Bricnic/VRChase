@@ -22,7 +22,7 @@ function readThumbstick(session, hand) {
   return [deadzone(axes[offset]), deadzone(axes[offset + 1])];
 }
 
-export function createHunterView(container, level, tuning, id, { onMove, onStats, onSession, onInteract, onDrop, onCue }) {
+export function createHunterView(container, level, tuning, id, { avatar, onMove, onStats, onSession, onInteract, onDrop, onCue }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -39,8 +39,8 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   rig.add(camera);
   for (let index = 0; index < 2; index++) {
     const grip = renderer.xr.getControllerGrip(index);
-    const left = createMitten(-1);
-    const right = createMitten(1);
+    const left = createMitten(-1, avatar);
+    const right = createMitten(1, avatar);
     function setHand(event) {
       left.visible = event.data.handedness === 'left';
       right.visible = !left.visible;
@@ -155,7 +155,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       seen.add(player.id);
       let record = remote.get(player.id);
       if (!record) {
-        const model = createHunterModel();
+        const model = createHunterModel(player.avatar);
         model.root.position.set(player.x, 0, player.z);
         model.root.rotation.y = player.yaw;
         record = { model, mesh: model.root };

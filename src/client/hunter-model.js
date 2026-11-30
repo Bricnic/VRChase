@@ -1,14 +1,19 @@
 import * as THREE from 'three';
 import { block, facet, sculpt, tube } from './model-kit.js';
 
-const C = {
+const classic = {
   wool: 0x527f96, sleeves: 0x355d72, frost: 0xb9c9c4, canvas: 0x7b694a, leather: 0x31373b,
   seams: 0x243e4b, steel: 0x8bb3c2, skin: 0xa96f54, visor: 0x243941, lamp: 0xffc775,
 };
+const aubergine = {
+  ...classic, wool: 0x785967, sleeves: 0x513e57, seams: 0x3e3046, canvas: 0x8b7954, skin: 0xac7863,
+};
 
-export function createHunterModel() {
+export function createHunterModel(avatar = 'male') {
+  const female = avatar === 'female';
+  const C = female ? aubergine : classic;
   const root = new THREE.Group();
-  root.name = 'Cold Mines · Hunter';
+  root.name = female ? 'Cold Mines · Female hunter' : 'Cold Mines · Hunter';
   const body = sculpt(root, 'parka');
   body.add(new THREE.CylinderGeometry(0.32, 0.28, 0.65, 8).scale(1, 1, 0.69), C.wool, [0, 1.04, 0]);
   body.add(facet(0.36, 0.245, 0.21), C.wool, [0, 1.27, 0]);
@@ -28,6 +33,7 @@ export function createHunterModel() {
   }
   body.add(facet(0.12, 0.135, 0.1), C.leather, [0.29, 0.82, 0.03]);
   body.finish();
+  if (female) body.joint.scale.x = 0.93;
 
   const head = sculpt(root, 'fleece hood and headlamp', [0, 1.56, 0]);
   head.add(facet(0.244, 0.244, 0.229), C.sleeves, [0, 0.059, 0.017], [0.05, 0.12, 0]);
@@ -41,17 +47,30 @@ export function createHunterModel() {
   head.add(facet(0.133, 0.066, 0.069), C.wool, [0, -0.057, -0.213]);
   head.add(facet(0.079, 0.053, 0.045), C.leather, [0, 0.186, -0.133]);
   head.add(facet(0.041, 0.034, 0.017), C.lamp, [0, 0.187, -0.169], [0, 0, 0], true);
+  if (female) {
+    // A short braid sits outside the hood and stays clear of the pack.
+    const braid = [[0.168, 0.022, -0.093], [0.202, -0.064, -0.112], [0.193, -0.143, -0.142],
+      [0.173, -0.209, -0.169], [0.148, -0.266, -0.185]];
+    for (const [index, point] of braid.entries()) {
+      const radius = 0.052 - index * 0.005;
+      head.add(facet(radius, radius * 1.44, radius), index % 2 ? 0x704438 : 0x895647,
+        point, [0.12, 0.22 * index, 0.19]);
+    }
+    head.add(facet(0.029, 0.02, 0.028), C.canvas, [0.148, -0.266, -0.185]);
+    head.joint.scale.x = 0.94;
+  }
   head.finish();
 
   const arms = [];
   const legs = [];
   for (const sign of [-1, 1]) {
-    const arm = sculpt(root, 'sleeve', [sign * 0.32, 1.29, 0]);
+    const arm = sculpt(root, 'sleeve', [sign * (female ? 0.292 : 0.32), 1.29, 0]);
     arm.add(tube([0, 0.025, 0], [sign * 0.075, -0.23, 0.015], 0.103, 0.147), C.wool);
     arm.add(facet(0.116, 0.119, 0.111), C.sleeves, [sign * 0.076, -0.24, 0.013]);
     arm.add(tube([sign * 0.073, -0.22, 0.006], [sign * 0.065, -0.43, -0.088], 0.083, 0.103), C.sleeves);
     arm.add(tube([sign * 0.065, -0.405, -0.087], [sign * 0.065, -0.466, -0.108], 0.081, 0.083), C.frost);
     arm.add(facet(0.075, 0.09, 0.075), C.leather, [sign * 0.063, -0.505, -0.127]);
+    if (female) arm.joint.scale.set(0.93, 1, 0.93);
     arms.push(arm.finish());
 
     const leg = sculpt(root, 'snow boot and trouser', [sign * 0.15, 0.8, 0]);
@@ -76,7 +95,8 @@ export function createHunterModel() {
   };
 }
 
-export function createMitten(side) {
+export function createMitten(side, avatar = 'male') {
+  const C = avatar === 'female' ? aubergine : classic;
   const root = new THREE.Group();
   root.name = 'Hunter mitten';
   const hand = sculpt(root, 'wool sleeve and mitten');

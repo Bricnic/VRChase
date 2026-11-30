@@ -109,6 +109,21 @@ export function mountLobby(container, handlers = {}) {
   nameInput.setAttribute('aria-label', 'Name (optional)');
   nameLabel.appendChild(nameInput);
 
+  const characterLabel = doc.createElement('label');
+  characterLabel.className = 'vr-lobby__label';
+  characterLabel.textContent = 'Character';
+  const character = doc.createElement('select');
+  character.className = 'vr-lobby__input vr-lobby__name vr-lobby__character';
+  character.setAttribute('aria-label', 'Character');
+  for (const [value, label] of [['male', 'Male hunter'], ['female', 'Female hunter']]) {
+    const option = doc.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    character.appendChild(option);
+  }
+  character.value = 'male';
+  characterLabel.appendChild(character);
+
   const joinButton = doc.createElement('button');
   joinButton.className = 'vr-lobby__button vr-lobby__join-button';
   joinButton.type = 'submit';
@@ -116,6 +131,7 @@ export function mountLobby(container, handlers = {}) {
 
   form.appendChild(label);
   form.appendChild(nameLabel);
+  form.appendChild(characterLabel);
   form.appendChild(joinButton);
   actions.appendChild(hostButton);
   actions.appendChild(form);
@@ -187,7 +203,7 @@ export function mountLobby(container, handlers = {}) {
       return;
     }
     clearInline();
-    if (typeof onJoin === 'function') onJoin(code, nameInput.value.trim());
+    if (typeof onJoin === 'function') onJoin(code, nameInput.value.trim(), character.value);
   });
 
   input.addEventListener('input', () => {
@@ -227,6 +243,7 @@ export function mountLobby(container, handlers = {}) {
     setDisabled(joinButton, state.connecting);
     setDisabled(input, state.connecting);
     setDisabled(nameInput, state.connecting);
+    setDisabled(character, state.connecting);
     setDisabled(vrButton, !state.canEnterVr || state.connecting);
   }
 

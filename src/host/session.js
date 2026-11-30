@@ -68,7 +68,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     publishFull(room);
   }
 
-  function joinRoom(client, code, requestedName) {
+  function joinRoom(client, code, requestedName, requestedAvatar) {
     if (client.room) return;
     const now = Date.now();
     if (client.retryAt > now) {
@@ -93,7 +93,8 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       return;
     }
     const name = room ? uniqueHunterName(requestedName, [...room.hunters.values()].map(hunter => hunter.name)) : '';
-    if (!room?.world.addPlayer(id, name)) {
+    const avatar = requestedAvatar === 'female' ? 'female' : 'male';
+    if (!room?.world.addPlayer(id, name, avatar)) {
       directory.leave(normalized, id);
       send(client.socket, { type: 'error', reason: 'not-found' });
       return;
@@ -105,7 +106,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     client.name = name;
     client.room = room;
     room.hunters.set(client.id, client);
-    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id, name, level, tuning });
+    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id, name, avatar, level, tuning });
     publishFull(room);
   }
 
@@ -174,7 +175,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       const room = client.room;
       switch (message.type) {
         case 'host': startRoom(client); break;
-        case 'join': joinRoom(client, message.code, message.name); break;
+        case 'join': joinRoom(client, message.code, message.name, message.avatar); break;
         case 'leave': detach(client); break;
         case 'move': room?.world.queueMove(client.id, message); break;
         case 'start-round':

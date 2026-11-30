@@ -43,14 +43,17 @@ test('hunters receive sequential numbers and optional names are disambiguated pe
   const requests = ['  Jules  ', 'jules', 'Jules', undefined];
   const expected = ['Jules', 'jules (1)', 'Jules (2)', ''];
   for (const [index, hunter] of hunters.entries()) {
-    hunter.send({ type: 'join', code, name: requests[index] });
-    const { id, name } = await hunter.byType('joined');
+    hunter.send({ type: 'join', code, name: requests[index], avatar: ['female', 'invalid'][index] });
+    const { id, name, avatar } = await hunter.byType('joined');
     assert.equal(id, String(index + 1));
     assert.equal(name, expected[index]);
+    assert.equal(avatar, index === 0 ? 'female' : 'male');
   }
   const { snapshot } = await host.next(message => message.type === 'snapshot' && message.snapshot.players.length === 4);
   assert.deepEqual(snapshot.players.map(player => [player.id, player.name ?? '']),
     expected.map((name, index) => [String(index + 1), name]));
+  assert.equal(snapshot.players[0].avatar, 'female');
+  assert.equal(snapshot.players[1].avatar, undefined);
 
   host.send({ type: 'leave' });
   await Promise.all([host, ...hunters].map(client => client.byType('room-ended')));

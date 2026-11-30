@@ -5,7 +5,7 @@ export function createDelta(base, current) {
     previous.delete(player.id);
     return !old || player.x !== old.x || player.z !== old.z ||
       player.yaw !== old.yaw || player.ackSeq !== old.ackSeq || player.speedFactor !== old.speedFactor ||
-      player.name !== old.name;
+      player.name !== old.name || player.avatar !== old.avatar;
   });
   return { type: 'delta', baseTick: base.tick, tick: current.tick, players, removed: [...previous.keys()],
     ...(current.chase ? { chase: current.chase } : {}),
