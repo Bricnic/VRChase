@@ -17,7 +17,7 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:4173` in two tabs. In the first, select **Host game**. Join from the second using the displayed code. Use WASD and the arrow keys to check that the host map follows the hunter. **End room** returns hunters to the join screen.
+Open `http://localhost:4173` in two tabs. In the first, select **Host game**. Join from the second using the displayed code. Use WASD and the arrow keys to check that the host map follows the hunter. **End room** returns hunters to the join screen. The game plays UI, event, cave ambience, and proximity-driven chase music; the toolbar **Mute** button silences it. All shipped audio is CC0 — see `src/client/audio/CREDITS.md`.
 
 ## M2 manual Quest 2 test
 

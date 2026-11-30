@@ -13,7 +13,8 @@ import { scenario } from './scenarios.js';
 
 const defaultDist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
+  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 
 export function createGameServer({ tls, directory = defaultDist, level = loadLevel(), tuning = validateTuning(),
   chaseLayout = level.id === GRAYBOX_LEVEL.id ? FIRST_CHASE_LAYOUT : undefined } = {}) {

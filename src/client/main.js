@@ -7,6 +7,9 @@ import { createPeerBridge } from './peer.js';
 import { mountChaseControls } from './chase-controls.js';
 import { mountMineControls } from './mine-controls.js';
 import { mountDungeonControls } from './dungeon-controls.js';
+import { AUDIO_GROWLS, AUDIO_SAMPLES, AUDIO_STEPS } from './audio-assets.js';
+import { createGameAudio } from './audio.js';
+import { deriveSnapshotAudio } from './audio-events.js';
 import './app.css';
 
 const lobbyElement = document.querySelector('#lobby');
@@ -15,6 +18,8 @@ const toolbar = document.createElement('div');
 toolbar.id = 'session-tools';
 const leaveButton = document.createElement('button');
 leaveButton.type = 'button';
+const muteButton = document.createElement('button');
+muteButton.type = 'button';
 const metrics = document.createElement('output');
 metrics.id = 'metrics';
 const cue = document.createElement('p');
@@ -24,7 +29,26 @@ const mineControlsElement = document.createElement('div');
 const dungeonControlsElement = document.createElement('div');
 const arenaLabel = document.createElement('p');
 arenaLabel.id = 'arena-label';
-toolbar.append(leaveButton, metrics, cue);
+toolbar.append(leaveButton, muteButton, metrics, cue);
+
+const audio = createGameAudio({ samples: AUDIO_SAMPLES, steps: AUDIO_STEPS, growls: AUDIO_GROWLS });
+try {
+  audio.setMuted(localStorage.getItem('vrchase-muted') === '1');
+} catch { /* Private browsing: sound stays on. */ }
+function syncMuteLabel() {
+  muteButton.textContent = audio.isMuted() ? 'Unmute' : 'Mute';
+}
+syncMuteLabel();
+muteButton.addEventListener('click', () => {
+  audio.setMuted(!audio.isMuted());
+  try { localStorage.setItem('vrchase-muted', audio.isMuted() ? '1' : '0'); } catch {}
+  syncMuteLabel();
+});
+window.addEventListener('pointerdown', () => audio.unlock());
+window.addEventListener('keydown', () => audio.unlock());
+document.addEventListener('click', event => {
+  if (event.target?.closest?.('button')) audio.play('click');
+});
 let view;
 let worldMessage;
 let bridge;
@@ -91,6 +115,9 @@ function send(message) {
 }
 
 function clearRoom(message = '') {
+  audio.setAmbience(false);
+  audio.setChase(0);
+  audio.setFire(0);
   bridge?.destroy();
   view?.destroy();
   view = bridge = latest = worldMessage = stats = undefined;
@@ -110,10 +137,26 @@ leaveButton.addEventListener('click', () => {
   clearRoom();
 });
 
+let lastHostGrowl = 0;
+
+function driveHostAudio(previous, snapshot) {
+  const result = deriveSnapshotAudio(previous, snapshot, null);
+  for (const event of result.events) audio.play(event.name, { gain: event.gain ?? 1 });
+  audio.setChase(result.chase.level);
+  audio.setFire(result.fire);
+  const now = performance.now();
+  if (result.chase.newlyHunted && now - lastHostGrowl > 4000) {
+    lastHostGrowl = now;
+    audio.growl();
+  }
+}
+
 function receiveState(message) {
   const snapshot = worldMessage?.(message);
   if (!snapshot) return;
+  const previous = latest;
   latest = snapshot;
+  if (role === 'host') driveHostAudio(previous, snapshot);
   view?.render(snapshot);
   updateMetrics();
 }
@@ -125,6 +168,8 @@ function handleMessage(message) {
       currentHunterLabel = role === 'hunter' ? hunterLabel(message) : '';
       arenaLabel.textContent = message.level.name;
       currentCode = message.code;
+      audio.play('confirm');
+      audio.setAmbience(true);
       const receiver = createSnapshotReceiver();
       worldMessage = receiver;
       document.body.dataset.role = role;
@@ -141,9 +186,16 @@ function handleMessage(message) {
         let dungeonPiece = null;
         const map = createMapView(viewElement, message.level, {
           onPoint(point) {
-            if (dungeonPiece) send({ type: 'edit-dungeon', kind: dungeonPiece.kind, id: dungeonPiece.id, ...point });
-            else if (monsterKind) send({ type: 'place-monster', kind: monsterKind, ...point });
-            else if (trapKind) send({ type: 'place-trap', kind: trapKind, ...point });
+            if (dungeonPiece) {
+              audio.play('confirm', { gain: 0.7 });
+              send({ type: 'edit-dungeon', kind: dungeonPiece.kind, id: dungeonPiece.id, ...point });
+            } else if (monsterKind) {
+              audio.play('monsterplace');
+              send({ type: 'place-monster', kind: monsterKind, ...point });
+            } else if (trapKind) {
+              audio.play('trapplace');
+              send({ type: 'place-trap', kind: trapKind, ...point });
+            }
           },
         });
         const dungeon = mountDungeonControls(dungeonControlsElement, {
@@ -212,6 +264,7 @@ function handleMessage(message) {
       void import('./hunter-view.js').then(({ createHunterView }) => {
         if (worldMessage !== receiver || role !== 'hunter') return;
         const hunter = createHunterView(viewElement, message.level, message.tuning, message.id, {
+          audio,
           avatar: message.avatar,
           initialLayoutRevision: message.layoutRevision,
           onMove: move => send({ type: 'move', ...move }),
@@ -248,9 +301,9 @@ function handleMessage(message) {
       break;
     case 'signal': void bridge?.receiveSignal(message); break;
     case 'peer-left': bridge?.remove(message.peerId); break;
-    case 'room-ended': clearRoom('The host ended the room.'); break;
+    case 'room-ended': audio.play('drop'); clearRoom('The host ended the room.'); break;
     case 'game-notice': update(false, message.message); break;
-    case 'error': update(false, errors[message.reason] ?? 'Could not join that room.'); break;
+    case 'error': audio.play('error'); update(false, errors[message.reason] ?? 'Could not join that room.'); break;
   }
 }
 
@@ -286,7 +339,10 @@ function connect() {
       clearTimeout(timeout);
       if (socket === connection) {
         socket = ready = undefined;
-        if (role !== 'idle') clearRoom('Lost connection to the host.');
+        if (role !== 'idle') {
+          audio.play('error');
+          clearRoom('Lost connection to the host.');
+        }
       }
       reject(new Error('Could not reach the host. Check the address and try again.'));
     });

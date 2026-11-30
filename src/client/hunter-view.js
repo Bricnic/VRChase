@@ -4,7 +4,8 @@ import { createFrameMonitor } from './frame-monitor.js';
 import { chaseCue, createChaseInput } from './chase-input.js';
 import { createChaseScene } from './chase-scene.js';
 import { coldCue, createColdEffects } from './cold-effects.js';
-import { createTrapAudio, createTrapView } from './trap-view.js';
+import { createTrapView } from './trap-view.js';
+import { deriveSnapshotAudio } from './audio-events.js';
 import { createHunterModel, createMitten } from './hunter-model.js';
 import { buildArena } from './mine-environment.js';
 import { disposeModel } from './model-kit.js';
@@ -31,7 +32,7 @@ function readThumbstick(session, hand) {
 }
 
 export function createHunterView(container, level, tuning, id,
-  { avatar, initialLayoutRevision = 0, onMove, onStats, onSession, onInteract, onTouchGem, onDrop, onFlail = () => {}, onCue }) {
+  { avatar, initialLayoutRevision = 0, onMove, onStats, onSession, onInteract, onTouchGem, onDrop, onFlail = () => {}, onCue, audio = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -82,10 +83,13 @@ export function createHunterView(container, level, tuning, id,
     : remote.get(carrier)?.model.gemHand);
   const coldEffects = createColdEffects(THREE, scene);
   const trapView = createTrapView(scene);
-  const trapAudio = createTrapAudio();
   const heardTraps = new Set();
-  const flail = createFlailDetector(onFlail);
+  const flail = createFlailDetector((...args) => { audio?.play('flail'); onFlail(...args); });
   let lastBark = -1;
+  let prevSnapshot = null;
+  let lastGrowlTick = -Infinity;
+  let stepAcc = 0;
+  let stepFrom = null;
   const chaseInput = createChaseInput({
     onInteract(hand) {
       if (!carrierIds.has(id) && (hand === 'left' || hand === 'right')) preferredHand = hand;
@@ -130,12 +134,13 @@ export function createHunterView(container, level, tuning, id,
   const keyDown = event => {
     if (event.target instanceof HTMLInputElement) return;
     if (event.code === 'KeyF' && !session && !event.repeat) {
+      audio?.play('flail');
       onFlail();
       return;
     }
     if (!controlKeys.has(event.code)) return;
     event.preventDefault();
-    if (!event.repeat) trapAudio.unlock();
+    if (!event.repeat) audio?.unlock();
     keys.add(event.code);
   };
   const keyUp = event => keys.delete(event.code);
@@ -160,6 +165,18 @@ export function createHunterView(container, level, tuning, id,
     chaseScene.update(chase, snapshot.tick);
     coldEffects.update(chase ?? null);
     trapView.update(snapshot);
+    const audioCue = audio ? deriveSnapshotAudio(prevSnapshot, snapshot, id) : null;
+    prevSnapshot = snapshot;
+    if (audioCue) {
+      for (const event of audioCue.events) audio.play(event.name, { gain: event.gain ?? 1 });
+      audio.setChase(audioCue.chase.level);
+      audio.setFire(audioCue.fire);
+      const cooldown = 4 * (chase?.tickHz ?? 20);
+      if (audioCue.chase.newlyHunted && snapshot.tick - lastGrowlTick > cooldown) {
+        lastGrowlTick = snapshot.tick;
+        audio.growl();
+      }
+    }
     const nextRound = chase?.round.id ?? 0;
     if (nextRound !== roundId) {
       heardTraps.clear();
@@ -169,7 +186,7 @@ export function createHunterView(container, level, tuning, id,
     const bark = chase?.bark;
     if (own && bark && bark.tick !== lastBark && snapshot.tick - bark.tick < 0.6 * chase.tickHz &&
         Math.hypot(own.x - bark.x, own.z - bark.z) < 11) {
-      trapAudio.play('dog');
+      audio?.play('dog');
       lastBark = bark.tick;
     }
     preparing = chase?.round.phase === 'setup';
@@ -190,7 +207,7 @@ export function createHunterView(container, level, tuning, id,
         recentTrap = event.kind;
         if (!heardTraps.has(event.kind)) {
           heardTraps.add(event.kind);
-          trapAudio.play(event.kind);
+          audio?.play(event.kind);
         }
       }
       if (own?.speedFactor < 1) action = 'Snared! Movement slowed.';
@@ -350,6 +367,16 @@ export function createHunterView(container, level, tuning, id,
         position.x += (target.x - position.x) * weight;
         position.z += (target.z - position.z) * weight;
       }
+      if (canWalk && Math.hypot(input.strafe, input.forward) > 0.1 && stepFrom) {
+        stepAcc += Math.hypot(position.x - stepFrom.x, position.z - stepFrom.z);
+        if (stepAcc >= 2.3) {
+          stepAcc = 0;
+          audio?.step();
+        }
+      } else if (!canWalk) {
+        stepAcc = 0;
+      }
+      stepFrom = { x: position.x, z: position.z };
       rig.position.set(position.x, 0, position.z);
       rig.rotation.y = yaw;
       if (!session) {
@@ -383,7 +410,7 @@ export function createHunterView(container, level, tuning, id,
       if (!navigator.xr || !isSecureContext) {
         throw new Error('Quest VR requires a trusted HTTPS address for this host.');
       }
-      trapAudio.unlock();
+      audio?.unlock();
       const requested = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
       if (disposed) {
         await requested.end();
@@ -431,7 +458,6 @@ export function createHunterView(container, level, tuning, id,
       renderer.setAnimationLoop(null);
       chaseInput.destroy();
       coldEffects.dispose();
-      trapAudio.dispose();
       void session?.end().catch(() => {});
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
