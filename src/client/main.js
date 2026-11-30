@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../shared/protocol.js';
+import { hunterLabel } from '../shared/hunter-names.js';
 import { createSnapshotReceiver, projectForHunter } from '../shared/sync.js';
 import { createMapView } from './map-view.js';
 import { mountLobby } from './lobby.js';
@@ -30,6 +31,7 @@ let ready;
 let latest;
 let role = 'idle';
 let currentCode = '';
+let currentHunterLabel = '';
 let canEnterVr = false;
 let fastPath = false;
 let stats;
@@ -44,7 +46,7 @@ const errors = {
 
 const lobby = mountLobby(lobbyElement, {
   onHost: () => void request({ type: 'host' }),
-  onJoin: code => void request({ type: 'join', code }),
+  onJoin: (code, name) => void request({ type: 'join', code, name }),
   onEnterVr: async () => {
     if (!canEnterVr || !view || inVr) return;
     try { await view.enterVr(); } catch (error) {
@@ -56,7 +58,7 @@ lobbyElement.append(toolbar, arenaLabel, chaseControlsElement, mineControlsEleme
 
 function update(connecting = false, message = '') {
   document.body.dataset.role = role;
-  lobby.update({ role, code: currentCode, canEnterVr, connecting, message });
+  lobby.update({ role, code: currentCode, hunterLabel: currentHunterLabel, canEnterVr, connecting, message });
   leaveButton.textContent = role === 'host' ? 'End room' : 'Leave room';
 }
 
@@ -87,6 +89,7 @@ function clearRoom(message = '') {
   canEnterVr = fastPath = inVr = false;
   role = 'idle';
   currentCode = '';
+  currentHunterLabel = '';
   delete metrics.dataset.transport;
   metrics.textContent = '';
   cue.textContent = '';
@@ -111,6 +114,7 @@ function handleMessage(message) {
   switch (message.type) {
     case 'joined': {
       role = message.role;
+      currentHunterLabel = role === 'hunter' ? hunterLabel(message) : '';
       arenaLabel.textContent = message.level.name;
       currentCode = message.code;
       const receiver = createSnapshotReceiver();

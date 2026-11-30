@@ -15,13 +15,13 @@ export function createWorld(level, tuning, chaseLayout) {
     player.receivedTick = tick;
   }
 
-  function addPlayer(id) {
+  function addPlayer(id, name = '') {
     if (players.has(id) || players.size >= tuning.maxHunters) return false;
     const used = new Set([...players.values()].map(player => player.slot));
     let slot = 0;
     while (used.has(slot)) slot++;
     const spawn = level.spawns[slot % level.spawns.length];
-    players.set(id, { slot, position: { ...spawn }, ackSeq: 0, newestSeq: 0, move: null, receivedTick: 0 });
+    players.set(id, { slot, name, position: { ...spawn }, ackSeq: 0, newestSeq: 0, move: null, receivedTick: 0 });
     return true;
   }
 
@@ -51,7 +51,8 @@ export function createWorld(level, tuning, chaseLayout) {
       tick,
       players: Array.from(players, ([id, player]) => {
         const speedFactor = chase?.speedFactor(id) ?? 1;
-        return { id, ...player.position, ackSeq: player.ackSeq, ...(speedFactor === 1 ? {} : { speedFactor }) };
+        return { id, ...player.position, ackSeq: player.ackSeq, ...(player.name ? { name: player.name } : {}),
+          ...(speedFactor === 1 ? {} : { speedFactor }) };
       }),
       ...(chase ? { chase: chase.snapshot() } : {}),
     };

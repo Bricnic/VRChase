@@ -19,8 +19,10 @@ Open `http://localhost:4173` in two tabs. In the first, select **Host game**. Jo
 
 Open the LAN address on desktop and Quest, create a room, and join as a hunter. Refresh both pages if they were open on the previous build. A second hunter can join before the Dungeon Master starts.
 
-1. Select **Start round**. In setup, select **Alarm** and click inside a highlighted zone on the map. Confirm the hunter cannot move yet and the trap is visible only on the Dungeon Master map. Select **Begin chase**. Setup also ends automatically after 25 seconds.
-2. Select **Snare** and click a different highlighted zone during live play. As a hunter, cross the trap locations and check the alarm and snare indicators on the desktop. The snare briefly slows the hunter.
+Set a name before joining if you want one. The server numbers hunters in join order. Duplicate names in the same room receive suffixes such as `(1)` and `(2)`.
+
+1. Select **Start round**. In setup, select **Alarm** and click inside a highlighted zone on the map. The hunter waits in place until you select **Begin chase** or the 25-second setup timer expires.
+2. Place a **Snare** during live play. The hunter can see a pink alarm and an amber snare, each with a floor ring showing the trigger area. Walk into each ring. The alarm chirps and reveals your position. The snare plays a lower cue and slows movement for 2.5 seconds. Spent traps turn gray.
 3. Go through the entrance to the firepit in the first chamber. Pull the trigger or press **E** once while within reach, then stay close for five seconds. Check that the fire lights and that the heat reading rises.
 4. Release the brute from the desktop. Keep the hunter at the fire until the brute approaches from the deeper tunnel. Leave the fire and check that heat falls again outside its warmth radius.
 5. For a full run, take the gem from the far chamber and return through the mine entrance to the cyan extraction ring. Check comfort during the tunnel turns and any respawn. If taking a performance sample, use the frame panel after exiting VR while still in the room.

@@ -1,4 +1,5 @@
 import './mine-controls.css';
+import { hunterLabel } from '../shared/hunter-names.js';
 
 const PHASES = new Set(['lobby', 'setup', 'live', 'results']);
 const TRAP_KINDS = ['alarm', 'snare'];
@@ -72,7 +73,7 @@ function fireTextOf(fire) {
 function heatEntriesOf(cold) {
   const heat = cold && typeof cold === 'object' ? cold.heat : null;
   if (!heat || typeof heat !== 'object' || Array.isArray(heat)) return [];
-  return Object.entries(heat).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.entries(heat).sort(([a], [b]) => Number(a) - Number(b) || a.localeCompare(b));
 }
 
 export function mountMineControls(container, handlers = {}) {
@@ -167,7 +168,7 @@ export function mountMineControls(container, handlers = {}) {
     fireEl.textContent = fireTextOf(fire);
   }
 
-  function renderHeat(cold) {
+  function renderHeat(cold, players) {
     heatList.innerHTML = '';
     const entries = heatEntriesOf(cold);
     if (entries.length === 0) {
@@ -178,14 +179,15 @@ export function mountMineControls(container, handlers = {}) {
       return;
     }
     for (const [id, value] of entries) {
+      const label = hunterLabel(players.find(player => player.id === id) ?? { id });
       const item = doc.createElement('li');
       const low = Number.isFinite(value) && value < 25;
       item.className = low
         ? 'mine-controls__heat-item mine-controls__heat-item--low'
         : 'mine-controls__heat-item';
       item.textContent = Number.isFinite(value)
-        ? `${id}: ${Math.round(value)}%${low ? ' \u00b7 low' : ''}`
-        : `${id}: \u2014`;
+        ? `${label}: ${Math.round(value)}%${low ? ' \u00b7 low' : ''}`
+        : `${label}: \u2014`;
       heatList.appendChild(item);
     }
   }
@@ -232,7 +234,7 @@ export function mountMineControls(container, handlers = {}) {
     setDisabled(beginButton, !(hasCold && isSetup));
     renderTraps();
     renderFire(cold);
-    renderHeat(cold);
+    renderHeat(cold, Array.isArray(snapshot?.players) ? snapshot.players : []);
     renderInstructions();
   }
 

@@ -4,7 +4,8 @@ export function createDelta(base, current) {
     const old = previous.get(player.id);
     previous.delete(player.id);
     return !old || player.x !== old.x || player.z !== old.z ||
-      player.yaw !== old.yaw || player.ackSeq !== old.ackSeq || player.speedFactor !== old.speedFactor;
+      player.yaw !== old.yaw || player.ackSeq !== old.ackSeq || player.speedFactor !== old.speedFactor ||
+      player.name !== old.name;
   });
   return { type: 'delta', baseTick: base.tick, tick: current.tick, players, removed: [...previous.keys()],
     ...(current.chase ? { chase: current.chase } : {}),
@@ -15,8 +16,7 @@ export function projectForHunter(message) {
   const snapshot = message.type === 'snapshot' ? message.snapshot : null;
   const chase = snapshot?.chase ?? message.chase;
   if (!chase?.traps) return message;
-  const { trapZones, alert, traps, ...visible } = chase;
-  visible.traps = traps.filter(trap => trap.spent);
+  const { trapZones, alert, ...visible } = chase;
   return snapshot ? { ...message, snapshot: { ...snapshot, chase: visible } } : { ...message, chase: visible };
 }
 

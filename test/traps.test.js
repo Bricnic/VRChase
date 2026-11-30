@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createTrapSystem } from '../src/host/traps.js';
+import { TRAP_TRIGGER_RADIUS } from '../src/shared/trap-rules.js';
 
 const ZONE = [{ minX: 0, maxX: 10, minZ: 0, maxZ: 10 }];
 
@@ -159,7 +160,7 @@ test('constructor validates zones, tickHz, and isClear', () => {
   assert.equal(traps.place('alarm', { x: 5, z: 5 }), true);
 });
 
-test('step triggers each trap once within 0.8m in stable placement order', () => {
+test('step triggers each trap once within its marked radius in stable placement order', () => {
   assert.deepEqual(fresh().step([hunter('a', 1, 1)]), []);
   const traps = fresh();
   assert.equal(traps.place('snare', { x: 1, z: 1 }), true);
@@ -179,11 +180,12 @@ test('step triggers each trap once within 0.8m in stable placement order', () =>
 test('step respects the trigger boundary and ignores inactive or invalid players', () => {
   const traps = fresh();
   assert.equal(traps.place('alarm', { x: 0, z: 0 }), true);
-  assert.deepEqual(traps.step([hunter('edge', 0.8, 0)]), [{ kind: 'alarm', x: 0, z: 0, playerId: 'edge' }]);
+  assert.deepEqual(traps.step([hunter('edge', TRAP_TRIGGER_RADIUS, 0)]),
+    [{ kind: 'alarm', x: 0, z: 0, playerId: 'edge' }]);
 
   const outside = fresh();
   assert.equal(outside.place('alarm', { x: 0, z: 0 }), true);
-  assert.deepEqual(outside.step([hunter('a', 0.81, 0)]), []);
+  assert.deepEqual(outside.step([hunter('a', TRAP_TRIGGER_RADIUS + 0.01, 0)]), []);
   assert.deepEqual(outside.snapshot(), [{ kind: 'alarm', x: 0, z: 0, spent: false }]);
 
   const filtered = fresh();

@@ -10,10 +10,11 @@ assert.ok(
   controlsSrc.includes('./mine-controls.css'),
   'mine-controls.js must import mine-controls.css for Vite',
 );
+const namesSpecifier = '../shared/hunter-names.js';
 const stripped = controlsSrc.replace(
   /^\s*import\s+['"]\.\/mine-controls\.css['"];?\s*$/m,
   '',
-);
+).replace(namesSpecifier, new URL(namesSpecifier, controlsUrl).href);
 assert.ok(!stripped.includes('mine-controls.css'), 'test loader must strip the CSS import');
 const { mountMineControls } = await import(`data:text/javascript,${encodeURIComponent(stripped)}`);
 

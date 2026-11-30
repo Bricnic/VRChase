@@ -10,7 +10,9 @@ assert.ok(
   lobbySrc.includes("./lobby.css"),
   'lobby.js must import lobby.css for Vite',
 );
-const stripped = lobbySrc.replace(/^\s*import\s+['"]\.\/lobby\.css['"];?\s*$/m, '');
+const namesSpecifier = '../shared/hunter-names.js';
+const stripped = lobbySrc.replace(/^\s*import\s+['"]\.\/lobby\.css['"];?\s*$/m, '')
+  .replace(namesSpecifier, new URL(namesSpecifier, lobbyUrl).href);
 assert.ok(!stripped.includes('lobby.css'), 'test loader must strip the CSS import');
 const { mountLobby } = await import(`data:text/javascript,${encodeURIComponent(stripped)}`);
 
@@ -148,6 +150,19 @@ function mount(handlers = {}) {
 }
 
 describe('lobby contract', () => {
+  it('submits the optional name and shows the server assigned player label', () => {
+    const joined = [];
+    const { api, q } = mount({ onJoin: (...args) => joined.push(args) });
+    q('.vr-lobby__input').value = 'bcdf';
+    q('.vr-lobby__name').value = '  Jules  ';
+    q('.vr-lobby__join').submit();
+    assert.deepEqual(joined, [['BCDF', 'Jules']]);
+    api.update({ message: 'Room not found.' });
+    assert.equal(q('.vr-lobby__name').value, '  Jules  ');
+    api.update({ role: 'hunter', hunterLabel: 'Player 2 · Jules (1)' });
+    assert.equal(q('.vr-lobby__role').textContent, 'Player 2 · Jules (1)');
+  });
+
   it('mounts hosting, join, share, message, and VR controls', () => {
     const { api, q } = mount();
     assert.ok(api && typeof api.update === 'function');

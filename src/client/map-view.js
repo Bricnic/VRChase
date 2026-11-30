@@ -1,3 +1,6 @@
+import { TRAP_TRIGGER_RADIUS } from '../shared/trap-rules.js';
+import { hunterLabel } from '../shared/hunter-names.js';
+
 const BACKGROUND = '#0c141c';
 const FLOOR = '#15222e';
 const FLOOR_BORDER = '#3d5a6b';
@@ -35,7 +38,7 @@ function sanitizePlayers(players) {
   const out = [];
   for (const p of players) {
     if (!p || !isFiniteNumber(p.x) || !isFiniteNumber(p.z)) continue;
-    out.push({ id: p.id, x: p.x, z: p.z, yaw: isFiniteNumber(p.yaw) ? p.yaw : 0 });
+    out.push({ id: p.id, name: p.name, x: p.x, z: p.z, yaw: isFiniteNumber(p.yaw) ? p.yaw : 0 });
   }
   return out;
 }
@@ -194,8 +197,7 @@ export function createMapView(container, level, { onPoint } = {}) {
       ctx.lineWidth = 2;
       ctx.strokeStyle = PLAYER_DIR;
       ctx.stroke();
-      const id = p.id === undefined || p.id === null ? '' : String(p.id);
-      const label = id.length > 12 ? id.slice(0, 8) : id;
+      const label = hunterLabel(p);
       if (label) {
         ctx.font = '11px system-ui, sans-serif';
         ctx.textAlign = 'center';
@@ -246,12 +248,18 @@ export function createMapView(container, level, { onPoint } = {}) {
     ctx.fill();
     for (const trap of chase.traps ?? []) {
       const size = 6;
+      const color = trap.spent ? '#728593' : trap.kind === 'alarm' ? '#eeb9ee' : '#e4ae62';
+      ctx.beginPath();
+      ctx.arc(v.x(trap.x), v.y(trap.z), TRAP_TRIGGER_RADIUS * v.scale, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(v.x(trap.x), v.y(trap.z) - size);
       ctx.lineTo(v.x(trap.x) + size, v.y(trap.z) + size);
       ctx.lineTo(v.x(trap.x) - size, v.y(trap.z) + size);
       ctx.closePath();
-      ctx.fillStyle = trap.spent ? '#728593' : trap.kind === 'alarm' ? '#eeb9ee' : '#e4ae62';
+      ctx.fillStyle = color;
       ctx.fill();
     }
   }

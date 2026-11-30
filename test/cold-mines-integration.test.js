@@ -67,7 +67,7 @@ test('live placement, alarm attraction, snare speed, and trap visibility use the
   const setup = world.snapshot();
   const projected = projectForHunter({ type: 'snapshot', snapshot: setup }).snapshot;
   assert.equal(setup.chase.traps.length, 1);
-  assert.deepEqual(projected.chase.traps, []);
+  assert.deepEqual(projected.chase.traps, [{ kind: 'alarm', x: -4, z: -2, spent: false }]);
   assert.equal(projected.chase.trapZones, undefined);
   world.chase.begin();
   assert.equal(world.chase.placeTrap('snare', { x: -4, z: -4 }), true);
@@ -88,4 +88,7 @@ test('live placement, alarm attraction, snare speed, and trap visibility use the
   assert.equal(publicDelta.players[0].speedFactor, 0.45);
   assert.equal(publicDelta.chase.alert, undefined);
   assert.equal(publicDelta.chase.traps.length, 2);
+  assert.deepEqual(publicDelta.chase.trapEvents.map(event => [event.kind, event.playerId]),
+    [['alarm', 'hunter'], ['snare', 'hunter']]);
+  assert.ok(publicDelta.chase.trapEvents[0].tick < publicDelta.chase.trapEvents[1].tick);
 });

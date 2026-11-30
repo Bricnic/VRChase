@@ -128,6 +128,14 @@
   outline-offset: 1px;
 }
 
+.vr-lobby__name {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+}
+
 .vr-lobby__share {
   margin-top: 1rem;
   padding: 0.8rem 1rem;

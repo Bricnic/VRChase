@@ -1,7 +1,8 @@
 // M2 Cold Mines trap inventory: at most one alarm and one snare per round.
 // Distances use XZ only. Host owns phase, authority, and alarm AI response.
-const TRIGGER_RADIUS = 0.8;
-const TRIGGER_RADIUS_SQ = TRIGGER_RADIUS * TRIGGER_RADIUS;
+import { TRAP_TRIGGER_RADIUS } from '../shared/trap-rules.js';
+
+const TRIGGER_RADIUS_SQ = TRAP_TRIGGER_RADIUS * TRAP_TRIGGER_RADIUS;
 const CROWD_DISTANCE = 1.0;
 const CROWD_DISTANCE_SQ = CROWD_DISTANCE * CROWD_DISTANCE;
 const SNARE_FACTOR = 0.45;

@@ -1,4 +1,5 @@
 import './lobby.css';
+import { MAX_HUNTER_NAME_LENGTH } from '../shared/hunter-names.js';
 
 const CODE_PATTERN = /^[A-Z]{4}$/;
 const EMPTY_CODE_MESSAGE = 'Enter a 4-letter room code.';
@@ -44,6 +45,7 @@ export function mountLobby(container, handlers = {}) {
   const state = {
     role: 'idle',
     code: '',
+    hunterLabel: '',
     message: '',
     canEnterVr: false,
     connecting: false,
@@ -95,12 +97,25 @@ export function mountLobby(container, handlers = {}) {
   input.setAttribute('aria-label', 'Room code');
   label.appendChild(input);
 
+  const nameLabel = doc.createElement('label');
+  nameLabel.className = 'vr-lobby__label';
+  nameLabel.textContent = 'Name (optional)';
+  const nameInput = doc.createElement('input');
+  nameInput.type = 'text';
+  nameInput.name = 'name';
+  nameInput.className = 'vr-lobby__input vr-lobby__name';
+  nameInput.maxLength = MAX_HUNTER_NAME_LENGTH;
+  nameInput.autocomplete = 'nickname';
+  nameInput.setAttribute('aria-label', 'Name (optional)');
+  nameLabel.appendChild(nameInput);
+
   const joinButton = doc.createElement('button');
   joinButton.className = 'vr-lobby__button vr-lobby__join-button';
   joinButton.type = 'submit';
   joinButton.textContent = 'Join';
 
   form.appendChild(label);
+  form.appendChild(nameLabel);
   form.appendChild(joinButton);
   actions.appendChild(hostButton);
   actions.appendChild(form);
@@ -172,7 +187,7 @@ export function mountLobby(container, handlers = {}) {
       return;
     }
     clearInline();
-    if (typeof onJoin === 'function') onJoin(code);
+    if (typeof onJoin === 'function') onJoin(code, nameInput.value.trim());
   });
 
   input.addEventListener('input', () => {
@@ -187,6 +202,7 @@ export function mountLobby(container, handlers = {}) {
   function update(next = {}) {
     if (next && ROLES.has(next.role)) state.role = next.role;
     if (next && next.code !== undefined) state.code = normalizeCode(next.code);
+    if (next && next.hunterLabel !== undefined) state.hunterLabel = next.hunterLabel;
     if (next && next.message !== undefined) state.message = String(next.message ?? '');
     if (next && next.canEnterVr !== undefined) state.canEnterVr = Boolean(next.canEnterVr);
     if (next && next.connecting !== undefined) state.connecting = Boolean(next.connecting);
@@ -195,7 +211,8 @@ export function mountLobby(container, handlers = {}) {
     if (state.connecting) root.setAttribute('aria-busy', 'true');
     else if (typeof root.removeAttribute === 'function') root.removeAttribute('aria-busy');
 
-    roleBadge.textContent = ROLE_LABELS[state.role] ?? ROLE_LABELS.idle;
+    roleBadge.textContent = state.role === 'hunter' && state.hunterLabel
+      ? state.hunterLabel : ROLE_LABELS[state.role] ?? ROLE_LABELS.idle;
 
     shareCode.textContent = state.code;
     setHidden(share, state.code.length === 0);
@@ -209,6 +226,7 @@ export function mountLobby(container, handlers = {}) {
     setDisabled(hostButton, state.connecting);
     setDisabled(joinButton, state.connecting);
     setDisabled(input, state.connecting);
+    setDisabled(nameInput, state.connecting);
     setDisabled(vrButton, !state.canEnterVr || state.connecting);
   }
 

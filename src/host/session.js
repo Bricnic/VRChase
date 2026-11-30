@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { isRecord, PROTOCOL_VERSION } from '../shared/protocol.js';
 import { createDelta, projectForHunter } from '../shared/sync.js';
+import { uniqueHunterName } from '../shared/hunter-names.js';
 import { createRoomRegistry, isRoomCode } from './rooms.js';
 import { createWorld } from './world.js';
 
@@ -15,6 +16,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
   const rooms = new Map();
   const stepMs = 1000 / tuning.tickHz;
   let nextStep = performance.now() + stepMs;
+  let nextHunterNumber = 1;
 
   function publishFull(room, snapshot = room.world.snapshot()) {
     room.base = snapshot;
@@ -54,6 +56,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
 
   function startRoom(client) {
     if (client.room) return;
+    client.id = client.connectionId;
     const { code } = directory.create(client.id);
     const previous = rooms.get(code);
     if (previous) closeRoom(previous);
@@ -65,7 +68,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     publishFull(room);
   }
 
-  function joinRoom(client, code) {
+  function joinRoom(client, code, requestedName) {
     if (client.room) return;
     const now = Date.now();
     if (client.retryAt > now) {
@@ -78,7 +81,8 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       send(client.socket, { type: 'error', reason: 'in-progress' });
       return;
     }
-    const entry = isRoomCode(normalized) && directory.join(normalized, client.id);
+    const id = String(nextHunterNumber);
+    const entry = isRoomCode(normalized) && directory.join(normalized, id);
     if (!entry?.ok) {
       client.failedAttempts++;
       if (client.failedAttempts >= 6) {
@@ -88,16 +92,20 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       send(client.socket, { type: 'error', reason: entry?.reason ?? 'not-found' });
       return;
     }
-    if (!room?.world.addPlayer(client.id)) {
-      directory.leave(normalized, client.id);
+    const name = room ? uniqueHunterName(requestedName, [...room.hunters.values()].map(hunter => hunter.name)) : '';
+    if (!room?.world.addPlayer(id, name)) {
+      directory.leave(normalized, id);
       send(client.socket, { type: 'error', reason: 'not-found' });
       return;
     }
     client.failedAttempts = 0;
     client.fastPath = false;
+    nextHunterNumber++;
+    client.id = id;
+    client.name = name;
     client.room = room;
     room.hunters.set(client.id, client);
-    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id: client.id, level, tuning });
+    send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id, name, level, tuning });
     publishFull(room);
   }
 
@@ -153,7 +161,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
   }
 
   sockets.on('connection', socket => {
-    const client = { socket, id: randomUUID(), room: null, failedAttempts: 0, retryAt: 0 };
+    const client = { socket, connectionId: randomUUID(), room: null, failedAttempts: 0, retryAt: 0 };
     socket.on('error', () => socket.terminate());
     socket.on('close', () => detach(client));
     socket.on('pong', () => { socket.alive = true; });
@@ -166,7 +174,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       const room = client.room;
       switch (message.type) {
         case 'host': startRoom(client); break;
-        case 'join': joinRoom(client, message.code); break;
+        case 'join': joinRoom(client, message.code, message.name); break;
         case 'leave': detach(client); break;
         case 'move': room?.world.queueMove(client.id, message); break;
         case 'start-round':

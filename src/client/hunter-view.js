@@ -4,6 +4,7 @@ import { createFrameMonitor } from './frame-monitor.js';
 import { chaseCue, createChaseInput } from './chase-input.js';
 import { createChaseScene } from './chase-scene.js';
 import { coldCue, createColdEffects } from './cold-effects.js';
+import { createTrapAudio, createTrapView } from './trap-view.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -71,6 +72,9 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   rig.add(camera);
   const chaseScene = createChaseScene(scene, camera, id);
   const coldEffects = createColdEffects(THREE, scene);
+  const updateTraps = createTrapView(scene);
+  const trapAudio = createTrapAudio();
+  const heardTraps = new Set();
   const chaseInput = createChaseInput({ onInteract, onDrop });
   const geometry = new THREE.CapsuleGeometry(0.3, 1.1, 3, 8);
   const material = new THREE.MeshLambertMaterial({ color: 0xe1ad63 });
@@ -108,6 +112,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   const keyDown = event => {
     if (event.target instanceof HTMLInputElement || !controlKeys.has(event.code)) return;
     event.preventDefault();
+    if (!event.repeat) trapAudio.unlock();
     keys.add(event.code);
   };
   const keyUp = event => keys.delete(event.code);
@@ -120,6 +125,9 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     const chase = snapshot.chase;
     chaseScene.update(chase);
     coldEffects.update(chase ?? null);
+    updateTraps(snapshot);
+    const nextRound = chase?.round.id ?? 0;
+    if (nextRound !== roundId) heardTraps.clear();
     preparing = chase?.round.phase === 'setup';
     let text = chase ? chaseCue(chase, id) : '';
     if (preparing) text = 'The Dungeon Master is placing traps.';
@@ -132,6 +140,18 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       if (treasure.mode === 'ground' && own && Math.hypot(own.x - treasure.x, own.z - treasure.z) <= 1.25) {
         action = 'Pull the trigger or press E to take the gem.';
       }
+      let recentTrap;
+      for (const event of chase.trapEvents ?? []) {
+        if (event.playerId !== id || snapshot.tick - event.tick > 3 * chase.tickHz) continue;
+        recentTrap = event.kind;
+        if (!heardTraps.has(event.kind)) {
+          heardTraps.add(event.kind);
+          trapAudio.play(event.kind);
+        }
+      }
+      if (own?.speedFactor < 1) action = 'Snared! Movement slowed.';
+      else if (recentTrap === 'alarm') action = 'Alarm tripped! Your position was revealed.';
+      else if (recentTrap === 'snare') action = 'Snare released.';
       const heat = cold.heat[id];
       text = Number.isFinite(heat) ? `Heat ${Math.round(heat)}% · ${action}` : action;
     }
@@ -140,7 +160,6 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       cue = text;
       onCue(text);
     }
-    const nextRound = chase?.round.id ?? 0;
     const nextCaught = chase?.respawning.includes(id) ?? false;
     const seen = new Set();
     for (const player of snapshot.players) {
@@ -266,6 +285,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       if (!navigator.xr || !isSecureContext) {
         throw new Error('Quest VR requires a trusted HTTPS address for this host.');
       }
+      trapAudio.unlock();
       const requested = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
       if (disposed) {
         await requested.end();
@@ -309,6 +329,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       renderer.setAnimationLoop(null);
       chaseInput.destroy();
       coldEffects.dispose();
+      trapAudio.dispose();
       void session?.end().catch(() => {});
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);

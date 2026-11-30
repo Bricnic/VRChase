@@ -24,6 +24,44 @@ function mailbox(url) {
   return { socket, messages, next, byType, send };
 }
 
+test('hunters receive sequential numbers and optional names are disambiguated per room', async t => {
+  const server = createGameServer();
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => {
+    server.closeSessions();
+    server.close(resolve);
+  }));
+  await once(server, 'listening');
+  const url = `ws://127.0.0.1:${server.address().port}/session`;
+  const host = mailbox(url);
+  const hunters = Array.from({ length: 4 }, () => mailbox(url));
+  await Promise.all([host, ...hunters].map(client => client.byType('hello')));
+  host.send({ type: 'host' });
+  const { code } = await host.byType('joined');
+  hunters[3].send({ type: 'join', code: '0000' });
+  await hunters[3].byType('error');
+  const requests = ['  Jules  ', 'jules', 'Jules', undefined];
+  const expected = ['Jules', 'jules (1)', 'Jules (2)', ''];
+  for (const [index, hunter] of hunters.entries()) {
+    hunter.send({ type: 'join', code, name: requests[index] });
+    const { id, name } = await hunter.byType('joined');
+    assert.equal(id, String(index + 1));
+    assert.equal(name, expected[index]);
+  }
+  const { snapshot } = await host.next(message => message.type === 'snapshot' && message.snapshot.players.length === 4);
+  assert.deepEqual(snapshot.players.map(player => [player.id, player.name ?? '']),
+    expected.map((name, index) => [String(index + 1), name]));
+
+  host.send({ type: 'leave' });
+  await Promise.all([host, ...hunters].map(client => client.byType('room-ended')));
+  host.send({ type: 'host' });
+  const nextRoom = await host.byType('joined');
+  hunters[0].send({ type: 'join', code: nextRoom.code, name: 'Jules' });
+  const nextHunter = await hunters[0].byType('joined');
+  assert.equal(nextHunter.id, '5');
+  assert.equal(nextHunter.name, 'Jules');
+});
+
 test('offline host lifecycle and authoritative sync over loopback', async t => {
   const server = createGameServer();
   server.listen(0, '127.0.0.1');

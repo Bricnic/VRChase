@@ -20,6 +20,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
   const contact = new Map();
   const actions = new Map();
   const collapsed = new Set();
+  const trapEvents = [];
   let revision = 0;
   let tick = 0;
   let setupUntil = null;
@@ -53,6 +54,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     contact.clear();
     actions.clear();
     collapsed.clear();
+    trapEvents.length = 0;
     cold?.reset();
     traps?.reset();
     brute = null;
@@ -222,6 +224,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     }
     if (!traps) return;
     for (const event of traps.step(activePlayers())) {
+      trapEvents.push({ ...event, tick });
       if (event.kind === 'alarm') {
         const hunter = players.get(event.playerId);
         alert = { point: { ...(hunter?.position ?? event) }, expires: tick + Math.ceil(8 * tickHz) };
@@ -273,7 +276,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
       tickHz,
       revision,
       ...(cold ? { cold: { ...cold.snapshot(), collapsed: [...collapsed] } } : {}),
-      ...(traps ? { traps: traps.snapshot(), trapZones: layout.trapZones } : {}),
+      ...(traps ? { traps: traps.snapshot(), trapZones: layout.trapZones, trapEvents: [...trapEvents] } : {}),
       ...(alert ? { alert: { x: alert.point.x, z: alert.point.z } } : {}),
     };
   }
