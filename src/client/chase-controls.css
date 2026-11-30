@@ -1,0 +1,112 @@
+.chase-controls {
+  --chase-bg: #0b1e26;
+  --chase-panel: #123038;
+  --chase-border: #1e4a56;
+  --chase-text: #eaf4f6;
+  --chase-muted: #9fbcc4;
+  --chase-accent: #ffb020;
+  --chase-accent-hover: #ffbf3f;
+  --chase-accent-text: #1a1200;
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: 1.25rem;
+  background: var(--chase-bg);
+  border: 1px solid var(--chase-border);
+  border-radius: 0.9rem;
+  color: var(--chase-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.chase-controls * {
+  box-sizing: border-box;
+}
+
+.chase-controls__title {
+  margin: 0;
+  font-size: 1.3rem;
+  letter-spacing: 0.01em;
+}
+
+.chase-controls__status {
+  margin: 0.5rem 0 0;
+  color: var(--chase-muted);
+  font-size: 0.95rem;
+}
+
+.chase-controls__timer {
+  margin: 0.6rem 0 0;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--chase-border);
+  border-radius: 0.6rem;
+  background: var(--chase-panel);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.chase-controls[data-phase="live"] .chase-controls__timer {
+  border-color: var(--chase-accent);
+}
+
+.chase-controls__result {
+  min-height: 1.5em;
+  margin: 0.7rem 0 0;
+  color: var(--chase-muted);
+}
+
+.chase-controls[data-phase="results"] .chase-controls__result {
+  color: var(--chase-text);
+}
+
+.chase-controls__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+
+.chase-controls__button {
+  min-height: 3rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  background: var(--chase-accent);
+  color: var(--chase-accent-text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chase-controls__button:hover {
+  background: var(--chase-accent-hover);
+}
+
+.chase-controls__button:focus-visible {
+  outline: 3px solid var(--chase-accent-hover);
+  outline-offset: 2px;
+}
+
+.chase-controls__button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (min-width: 42rem) {
+  .chase-controls {
+    padding: 1.6rem;
+  }
+
+  .chase-controls__actions {
+    flex-direction: row;
+  }
+
+  .chase-controls__button {
+    flex: 1;
+  }
+}
