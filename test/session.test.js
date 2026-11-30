@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createGameServer } from '../src/host/server.js';
+import { FIRST_CHASE_LAYOUT } from '../src/shared/chase-layout.js';
 import { createSnapshotReceiver } from '../src/shared/sync.js';
 
 function mailbox(url) {
@@ -78,4 +79,56 @@ test('offline host lifecycle and authoritative sync over loopback', async t => {
   await hunter.byType('room-ended');
   visitor.send({ type: 'join', code: host.code });
   assert.equal((await visitor.byType('error')).reason, 'not-found');
+});
+
+test('M1 host owns start and release, then both hunters receive the same banked result', async t => {
+  const level = {
+    id: 'first-chase-network-test', name: 'First Chase',
+    bounds: { minX: -8, maxX: 8, minZ: -8, maxZ: 8 },
+    spawns: [{ x: -2, z: 0, yaw: 0 }, { x: 2, z: 0, yaw: 0 }],
+    obstacles: [],
+  };
+  const server = createGameServer({ level, chaseLayout: {
+    ...FIRST_CHASE_LAYOUT, treasure: { x: -2, z: 0 }, exit: { x: -2, z: -0.85, radius: 0.3 },
+    release: { x: 5, z: -6 },
+  } });
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => {
+    server.closeSessions();
+    server.close(resolve);
+  }));
+  await once(server, 'listening');
+  const url = `ws://127.0.0.1:${server.address().port}/session`;
+  const desktop = mailbox(url);
+  const first = mailbox(url);
+  const second = mailbox(url);
+  await Promise.all([desktop.byType('hello'), first.byType('hello'), second.byType('hello')]);
+  desktop.send({ type: 'host' });
+  const { code } = await desktop.byType('joined');
+  first.send({ type: 'join', code });
+  const hunter = await first.byType('joined');
+  desktop.send({ type: 'start-round' });
+  await desktop.byType('game-notice');
+  second.send({ type: 'join', code });
+  await second.byType('joined');
+  const getChase = (client, predicate) => client.next(message =>
+    message.type === 'snapshot' && predicate(message.snapshot.chase));
+  await getChase(desktop, chase => chase.round.phase === 'lobby');
+  desktop.send({ type: 'start-round' });
+  await getChase(first, chase => chase.round.phase === 'live');
+  second.send({ type: 'release-brute' });
+  second.send({ type: 'interact' });
+  first.send({ type: 'interact' });
+  const claimed = await getChase(desktop, chase => chase.treasure.mode === 'carried');
+  assert.equal(claimed.snapshot.chase.brute, null);
+  assert.equal(claimed.snapshot.chase.treasure.carrierId, hunter.id);
+  desktop.send({ type: 'release-brute' });
+  await getChase(second, chase => chase.brute !== null);
+  first.send({ type: 'move', seq: 1, strafe: 0, forward: 1, yaw: 0 });
+  const results = await Promise.all([desktop, first, second].map(client =>
+    getChase(client, chase => chase.round.phase === 'results')));
+  const round = results[0].snapshot.chase.round;
+  assert.equal(round.winner, 'hunters');
+  assert.equal(round.banked, 1);
+  assert.deepEqual(results.map(result => result.snapshot.chase.round), [round, round, round]);
 });

@@ -80,6 +80,7 @@ export function createMapView(container, level) {
   let cssW = 300;
   let cssH = 150;
   let players = [];
+  let chase = null;
   let lastTick = Number.NEGATIVE_INFINITY;
   let destroyed = false;
   let observer = null;
@@ -207,6 +208,26 @@ export function createMapView(container, level) {
     }
   }
 
+  function drawChase(v) {
+    if (!chase || chase.round.phase === 'lobby') return;
+    const { exit, treasure, brute } = chase;
+    ctx.beginPath();
+    ctx.arc(v.x(exit.x), v.y(exit.z), exit.radius * v.scale, 0, Math.PI * 2);
+    ctx.strokeStyle = '#67e6ce';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (treasure.mode !== 'banked') {
+      ctx.fillStyle = '#ffd276';
+      ctx.fillRect(v.x(treasure.x) - 4, v.y(treasure.z) - 12, 8, 8);
+    }
+    if (brute) {
+      ctx.beginPath();
+      ctx.arc(v.x(brute.x), v.y(brute.z), 9, 0, Math.PI * 2);
+      ctx.fillStyle = brute.mode === 'hunting' ? '#ee8269' : '#b6d2df';
+      ctx.fill();
+    }
+  }
+
   function draw() {
     if (destroyed) return;
     const v = view();
@@ -228,12 +249,14 @@ export function createMapView(container, level) {
     drawObstacles(v);
     drawSpawns(v);
     drawPlayers(v);
+    drawChase(v);
   }
 
   function render(snapshot) {
     if (destroyed) return;
     if (snapshot === undefined || snapshot === null) {
       players = [];
+      chase = null;
       draw();
       return;
     }
@@ -244,6 +267,7 @@ export function createMapView(container, level) {
       lastTick = tick;
     }
     players = sanitizePlayers(snapshot.players);
+    chase = snapshot.chase;
     draw();
   }
 

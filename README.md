@@ -1,6 +1,6 @@
 # VR Chase
 
-A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. The M0 build is a graybox with four-letter rooms, a top-down desktop map, a first-person hunter view, and live movement.
+A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. The M1 graybox supports a first chase with two hunters, one brute, one treasure, and an extraction zone.
 
 ## Run on desktop
 
@@ -14,6 +14,15 @@ npm start
 ```
 
 Open `http://localhost:4173` in two tabs. In the first, select **Host game**. Join from the second using the displayed code. Use WASD and the arrow keys to check that the host map follows the hunter. **End room** returns hunters to the join screen.
+
+## M1 manual Quest 2 test
+
+Use the LAN setup below. Open the room on a desktop and join as two hunters. Use two headsets for the milestone playtest. A desktop hunter can fill the second slot for a one-headset smoke test.
+
+1. Start a round on the Dungeon Master map. Find the amber chest, then pull the VR trigger within reach of the gem. In a desktop hunter preview, press **E**. Confirm the other hunter cannot take the same treasure.
+2. Release the brute from the Dungeon Master controls. Watch it pursue a hunter and route around obstacles. Let it catch the carrier once. Check that the gem drops at the catch location, the hunter briefly loses movement, and the respawn does not rotate the view.
+3. Recover the treasure and walk into the cyan extraction ring to bank it. Squeeze the grip in VR or press **Q** on desktop if you need to drop it. Verify the hunters win and the same result appears on both hunters and the host.
+4. Select **Play again** to verify the score, brute, and treasure reset. Note any discomfort while walking, turning, being caught, or respawning.
 
 ## M0 manual Quest 2 test
 

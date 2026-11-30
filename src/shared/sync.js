@@ -6,7 +6,9 @@ export function createDelta(base, current) {
     return !old || player.x !== old.x || player.z !== old.z ||
       player.yaw !== old.yaw || player.ackSeq !== old.ackSeq;
   });
-  return { type: 'delta', baseTick: base.tick, tick: current.tick, players, removed: [...previous.keys()] };
+  return { type: 'delta', baseTick: base.tick, tick: current.tick, players, removed: [...previous.keys()],
+    ...(current.chase ? { chase: current.chase } : {}),
+  };
 }
 
 // Deltas refer to the last complete checkpoint. Losing one delta cannot corrupt subsequent deltas.
@@ -28,6 +30,6 @@ export function createSnapshotReceiver() {
     for (const id of message.removed) players.delete(id);
     for (const player of message.players) players.set(player.id, player);
     latestTick = message.tick;
-    return { tick: message.tick, players: [...players.values()] };
+    return { tick: message.tick, players: [...players.values()], ...(message.chase ? { chase: message.chase } : {}) };
   };
 }

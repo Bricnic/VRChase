@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

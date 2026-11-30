@@ -10,14 +10,14 @@ function send(socket, message, optional = false) {
   socket.send(JSON.stringify(message));
 }
 
-export function attachSessions(sockets, { level, tuning }) {
+export function attachSessions(sockets, { level, tuning, chaseLayout }) {
   const directory = createRoomRegistry({ maxHunters: tuning.maxHunters });
   const rooms = new Map();
   const stepMs = 1000 / tuning.tickHz;
   let nextStep = performance.now() + stepMs;
 
-  function publishFull(room) {
-    room.base = room.world.snapshot();
+  function publishFull(room, snapshot = room.world.snapshot()) {
+    room.base = snapshot;
     const message = { type: 'snapshot', snapshot: room.base };
     send(room.host.socket, message);
     for (const client of room.hunters.values()) send(client.socket, message);
@@ -54,7 +54,7 @@ export function attachSessions(sockets, { level, tuning }) {
     const { code } = directory.create(client.id);
     const previous = rooms.get(code);
     if (previous) closeRoom(previous);
-    const world = createWorld(level, tuning);
+    const world = createWorld(level, tuning, chaseLayout);
     const room = { code, host: client, hunters: new Map(), world, base: world.snapshot() };
     client.room = room;
     rooms.set(code, room);
@@ -70,6 +70,11 @@ export function attachSessions(sockets, { level, tuning }) {
       return;
     }
     const normalized = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    const room = rooms.get(normalized);
+    if (room?.world.chase?.isLive() && directory.lookup(normalized)) {
+      send(client.socket, { type: 'error', reason: 'in-progress' });
+      return;
+    }
     const entry = isRoomCode(normalized) && directory.join(normalized, client.id);
     if (!entry?.ok) {
       client.failedAttempts++;
@@ -80,7 +85,6 @@ export function attachSessions(sockets, { level, tuning }) {
       send(client.socket, { type: 'error', reason: entry?.reason ?? 'not-found' });
       return;
     }
-    const room = rooms.get(normalized);
     if (!room?.world.addPlayer(client.id)) {
       directory.leave(normalized, client.id);
       send(client.socket, { type: 'error', reason: 'not-found' });
@@ -92,6 +96,25 @@ export function attachSessions(sockets, { level, tuning }) {
     room.hunters.set(client.id, client);
     send(client.socket, { type: 'joined', role: 'hunter', code: room.code, id: client.id, level, tuning });
     publishFull(room);
+  }
+
+  function chaseCommand(client, type) {
+    const room = client.room;
+    const chase = room?.world.chase;
+    if (!chase) return;
+    if (type === 'interact' || type === 'drop-treasure') {
+      if (room.hunters.has(client.id)) chase.queueAction(client.id, type);
+      return;
+    }
+    if (room.host !== client) return;
+    if (type === 'start-round' ? chase.start() : chase.release()) {
+      publishFull(room);
+      return;
+    }
+    const message = type === 'start-round'
+      ? 'Wait for two hunters and for any active round to finish.'
+      : 'Release the brute during a live round when the release point is clear.';
+    send(client.socket, { type: 'game-notice', message });
   }
 
   function signal(client, message) {
@@ -125,6 +148,10 @@ export function attachSessions(sockets, { level, tuning }) {
         case 'join': joinRoom(client, message.code); break;
         case 'leave': detach(client); break;
         case 'move': room?.world.queueMove(client.id, message); break;
+        case 'start-round':
+        case 'release-brute':
+        case 'interact':
+        case 'drop-treasure': chaseCommand(client, message.type); break;
         case 'signal': signal(client, message); break;
         case 'fast-path':
           if (room?.hunters.has(client.id)) client.fastPath = message.active === true;
@@ -144,8 +171,8 @@ export function attachSessions(sockets, { level, tuning }) {
       }
       room.world.step();
       const snapshot = room.world.snapshot();
-      if (snapshot.tick % tuning.tickHz === 0) {
-        publishFull(room);
+      if (snapshot.tick % tuning.tickHz === 0 || snapshot.chase?.revision !== room.base.chase?.revision) {
+        publishFull(room, snapshot);
         continue;
       }
       const delta = createDelta(room.base, snapshot);

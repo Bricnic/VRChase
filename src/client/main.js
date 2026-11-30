@@ -3,6 +3,7 @@ import { createSnapshotReceiver } from '../shared/sync.js';
 import { createMapView } from './map-view.js';
 import { mountLobby } from './lobby.js';
 import { createPeerBridge } from './peer.js';
+import { mountChaseControls } from './chase-controls.js';
 import './app.css';
 
 const lobbyElement = document.querySelector('#lobby');
@@ -13,7 +14,10 @@ const leaveButton = document.createElement('button');
 leaveButton.type = 'button';
 const metrics = document.createElement('output');
 metrics.id = 'metrics';
-toolbar.append(leaveButton, metrics);
+const cue = document.createElement('p');
+cue.id = 'chase-cue';
+const chaseControlsElement = document.createElement('div');
+toolbar.append(leaveButton, metrics, cue);
 let view;
 let worldMessage;
 let bridge;
@@ -30,6 +34,7 @@ let inVr = false;
 const errors = {
   'not-found': 'Room not found. Check the code and try again.',
   full: 'That room is full.',
+  'in-progress': 'A chase is in progress. Try again after the round ends.',
   'rate-limit': 'Too many attempts. Wait a few seconds and try again.',
 };
 
@@ -43,7 +48,7 @@ const lobby = mountLobby(lobbyElement, {
     }
   },
 });
-lobbyElement.append(toolbar);
+lobbyElement.append(toolbar, chaseControlsElement);
 
 function update(connecting = false, message = '') {
   document.body.dataset.role = role;
@@ -80,6 +85,7 @@ function clearRoom(message = '') {
   currentCode = '';
   delete metrics.dataset.transport;
   metrics.textContent = '';
+  cue.textContent = '';
   update(false, message);
 }
 
@@ -112,7 +118,21 @@ function handleMessage(message) {
         },
       });
       if (role === 'host') {
-        view = createMapView(viewElement, message.level);
+        const map = createMapView(viewElement, message.level);
+        const chase = mountChaseControls(chaseControlsElement, {
+          onStart: () => send({ type: 'start-round' }),
+          onSpawn: () => send({ type: 'release-brute' }),
+        });
+        view = {
+          render(snapshot) {
+            map.render(snapshot);
+            chase.update(snapshot);
+          },
+          destroy() {
+            chase.destroy();
+            map.destroy();
+          },
+        };
         update(false, 'Share the room code with hunters.');
         break;
       }
@@ -121,6 +141,9 @@ function handleMessage(message) {
         if (worldMessage !== receiver || role !== 'hunter') return;
         const hunter = createHunterView(viewElement, message.level, message.tuning, message.id, {
           onMove: move => send({ type: 'move', ...move }),
+          onInteract: () => send({ type: 'interact' }),
+          onDrop: () => send({ type: 'drop-treasure' }),
+          onCue: text => { cue.textContent = text; },
           onStats(sample) {
             stats = sample;
             updateMetrics();
@@ -150,6 +173,7 @@ function handleMessage(message) {
     case 'signal': void bridge?.receiveSignal(message); break;
     case 'peer-left': bridge?.remove(message.peerId); break;
     case 'room-ended': clearRoom('The host ended the room.'); break;
+    case 'game-notice': update(false, message.message); break;
     case 'error': update(false, errors[message.reason] ?? 'Could not join that room.'); break;
   }
 }

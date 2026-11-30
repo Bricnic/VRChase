@@ -5,7 +5,8 @@ import { createServer as createHttpsServer } from 'node:https';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { loadLevel } from '../shared/level.js';
+import { FIRST_CHASE_LAYOUT } from '../shared/chase-layout.js';
+import { GRAYBOX_LEVEL, loadLevel } from '../shared/level.js';
 import { validateTuning } from '../shared/tuning.js';
 import { attachSessions } from './session.js';
 
@@ -13,7 +14,8 @@ const defaultDist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
-export function createGameServer({ tls, directory = defaultDist, level = loadLevel(), tuning = validateTuning() } = {}) {
+export function createGameServer({ tls, directory = defaultDist, level = loadLevel(), tuning = validateTuning(),
+  chaseLayout = level.id === GRAYBOX_LEVEL.id ? FIRST_CHASE_LAYOUT : undefined } = {}) {
   const root = resolve(directory);
   const requestHandler = async (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -68,7 +70,7 @@ export function createGameServer({ tls, directory = defaultDist, level = loadLev
     }
     sockets.handleUpgrade(request, socket, head, ws => sockets.emit('connection', ws));
   });
-  const stop = attachSessions(sockets, { level, tuning });
+  const stop = attachSessions(sockets, { level, tuning, chaseLayout });
   server.closeSessions = stop;
   server.on('close', stop);
   return server;

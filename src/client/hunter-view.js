@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { advancePosition } from '../shared/movement.js';
 import { createFrameMonitor } from './frame-monitor.js';
+import { chaseCue, createChaseInput } from './chase-input.js';
+import { createChaseScene } from './chase-scene.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -46,7 +48,7 @@ function readThumbstick(session, hand) {
   return [deadzone(axes[offset]), deadzone(axes[offset + 1])];
 }
 
-export function createHunterView(container, level, tuning, id, { onMove, onStats, onSession }) {
+export function createHunterView(container, level, tuning, id, { onMove, onStats, onSession, onInteract, onDrop, onCue }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -60,6 +62,8 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120);
   camera.position.y = 1.65;
   rig.add(camera);
+  const chaseScene = createChaseScene(scene, camera, id);
+  const chaseInput = createChaseInput({ onInteract, onDrop });
   const geometry = new THREE.CapsuleGeometry(0.3, 1.1, 3, 8);
   const material = new THREE.MeshLambertMaterial({ color: 0xe1ad63 });
   const remote = new Map();
@@ -74,6 +78,11 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   let position = null;
   let lastAck = 0;
   let frameMonitor = null;
+  let roundId = 0;
+  let caught = false;
+  let teleport = null;
+  let revealAt = 0;
+  let cue = '';
 
   const resize = () => {
     if (renderer.xr.isPresenting) return;
@@ -99,6 +108,16 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   window.addEventListener('blur', clearKeys);
 
   function receive(snapshot) {
+    const chase = snapshot.chase;
+    chaseScene.update(chase);
+    const text = chase ? chaseCue(chase, id) : '';
+    chaseScene.setCue(session ? text : '');
+    if (cue !== text) {
+      cue = text;
+      onCue(text);
+    }
+    const nextRound = chase?.round.id ?? 0;
+    const nextCaught = chase?.respawning.includes(id) ?? false;
     const seen = new Set();
     for (const player of snapshot.players) {
       if (player.id === id) {
@@ -106,6 +125,9 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
         if (!position) {
           position = { x: player.x, z: player.z };
           yaw = player.yaw;
+        } else if (roundId !== nextRound || (caught && !nextCaught)) {
+          teleport = { x: player.x, z: player.z, at: performance.now() + 120 };
+          revealAt = teleport.at + 60;
         }
         continue;
       }
@@ -119,7 +141,10 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
         scene.add(mesh);
       }
       record.target = player;
+      record.mesh.visible = !chase?.respawning.includes(player.id);
     }
+    roundId = nextRound;
+    caught = nextCaught;
     for (const [playerId, record] of remote) {
       if (!seen.has(playerId)) {
         scene.remove(record.mesh);
@@ -169,17 +194,25 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     const frameMs = lastFrame ? time - lastFrame : 0;
     lastFrame = time;
     const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.05);
+    if (teleport && time >= teleport.at) {
+      position = { x: teleport.x, z: teleport.z };
+      teleport = null;
+      if (target) lastAck = target.ackSeq;
+    }
     if (position) {
       const input = controls(dt, frame);
-      if (time - lastSent >= 1000 / tuning.tickHz) {
+      const canWalk = !caught && !teleport;
+      if (canWalk && time - lastSent >= 1000 / tuning.tickHz) {
         lastSent = time;
         onMove({ ...input, seq: ++seq });
       }
       const magnitude = Math.max(1, Math.hypot(input.strafe, input.forward));
-      position = advancePosition(position, {
-        ...input, strafe: input.strafe / magnitude, forward: input.forward / magnitude,
-      }, level, tuning, dt);
-      if (target.ackSeq !== lastAck || Math.hypot(position.x - target.x, position.z - target.z) > 0.35) {
+      if (canWalk) {
+        position = advancePosition(position, {
+          ...input, strafe: input.strafe / magnitude, forward: input.forward / magnitude,
+        }, level, tuning, dt);
+      }
+      if (canWalk && (target.ackSeq !== lastAck || Math.hypot(position.x - target.x, position.z - target.z) > 0.35)) {
         lastAck = target.ackSeq;
         // Smooth only the shared body. XR head pose remains local to the headset.
         const weight = Math.min(1, dt * 7);
@@ -194,6 +227,8 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       mesh.position.x += (player.x - mesh.position.x) * weight;
       mesh.position.z += (player.z - mesh.position.z) * weight;
     }
+    const blackout = caught || teleport ? 1 : Math.max(0, Math.min(1, 1 - (time - revealAt) / 180));
+    chaseScene.frame(time, dt, revealAt || caught ? blackout : 0);
     renderer.render(scene, camera);
     trackFrame(time);
   });
@@ -218,7 +253,9 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       requested.addEventListener('visibilitychange', visibilityChanged);
       requested.addEventListener('end', () => {
         requested.removeEventListener('visibilitychange', visibilityChanged);
+        chaseInput.setSession(null);
         session = null;
+        chaseScene.setCue('');
         frameMonitor = null;
         lastFrame = 0;
         lastSent = -Infinity;
@@ -238,12 +275,14 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       lastFrame = 0;
       lastSent = -Infinity;
       frameMonitor = createFrameMonitor();
+      chaseInput.setSession(requested);
       onSession(true);
     },
     destroy() {
       disposed = true;
       observer.disconnect();
       renderer.setAnimationLoop(null);
+      chaseInput.destroy();
       void session?.end().catch(() => {});
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
@@ -255,6 +294,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
         else if (node.material) resources.add(node.material);
       });
       for (const resource of resources) resource.dispose();
+      chaseScene.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },
