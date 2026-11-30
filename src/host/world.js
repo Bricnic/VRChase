@@ -39,7 +39,8 @@ export function createWorld(level, tuning, chaseLayout) {
     tick++;
     for (const [id, player] of players) {
       if (!player.move || tick - player.receivedTick > timeoutTicks || chase?.canMove(id) === false) continue;
-      player.position = advancePosition(player.position, player.move, level, tuning, stepSeconds);
+      const speedFactor = chase?.speedFactor(id) ?? 1;
+      player.position = advancePosition(player.position, player.move, level, tuning, stepSeconds * speedFactor);
       player.ackSeq = player.move.seq;
     }
     chase?.step(tick);
@@ -48,9 +49,10 @@ export function createWorld(level, tuning, chaseLayout) {
   function snapshot() {
     return {
       tick,
-      players: Array.from(players, ([id, player]) => ({
-        id, ...player.position, ackSeq: player.ackSeq,
-      })),
+      players: Array.from(players, ([id, player]) => {
+        const speedFactor = chase?.speedFactor(id) ?? 1;
+        return { id, ...player.position, ackSeq: player.ackSeq, ...(speedFactor === 1 ? {} : { speedFactor }) };
+      }),
       ...(chase ? { chase: chase.snapshot() } : {}),
     };
   }

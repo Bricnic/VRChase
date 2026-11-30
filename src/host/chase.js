@@ -2,6 +2,8 @@ import { advancePosition } from '../shared/movement.js';
 import { createNavigation } from './navigation.js';
 import { createRound } from './round.js';
 import { createTreasure } from './treasure.js';
+import { createColdSystem } from './cold.js';
+import { createTrapSystem } from './traps.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -17,9 +19,31 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
   const protectedUntil = new Map();
   const contact = new Map();
   const actions = new Map();
+  const collapsed = new Set();
   let revision = 0;
+  let tick = 0;
+  let setupUntil = null;
   let brute = null;
   let memory = null;
+  let alert = null;
+  const cold = layout.cold && createColdSystem(layout.cold, { tickHz });
+  const traps = layout.trapZones && createTrapSystem(layout.trapZones, { tickHz, isClear: clearTrapPoint });
+
+  function activePlayers() {
+    return Array.from(players, ([id, { position }]) => ({ id, ...position, active: !respawning.has(id) }));
+  }
+
+  function isLive() {
+    return setupUntil === null && round.snapshot().phase === 'live';
+  }
+
+  function clearTrapPoint(point) {
+    if (!navigation.isWalkable(point)) return false;
+    if (level.spawns.some(spawn => distance(point, spawn) < 1.6)) return false;
+    if (distance(point, layout.exit) < layout.exit.radius || distance(point, layout.release) < 1.1) return false;
+    if (layout.cold && distance(point, layout.cold.site) < 1.05) return false;
+    return setupUntil !== null || activePlayers().every(player => distance(point, player) >= 1.1);
+  }
 
   function start() {
     if (!round.start(players.size)) return false;
@@ -28,16 +52,34 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     protectedUntil.clear();
     contact.clear();
     actions.clear();
+    collapsed.clear();
+    cold?.reset();
+    traps?.reset();
     brute = null;
     memory = null;
+    alert = null;
     for (const player of players.values()) resetPlayer(player);
+    setupUntil = layout.trapZones ? tick + Math.ceil((layout.setupSeconds ?? 25) * tickHz) : null;
+    revision++;
+    return true;
+  }
+
+  function begin() {
+    if (setupUntil === null) return false;
+    setupUntil = null;
+    revision++;
+    return true;
+  }
+
+  function placeTrap(kind, point) {
+    if (!traps || (setupUntil === null && !isLive()) || !traps.place(kind, point)) return false;
     revision++;
     return true;
   }
 
   function release() {
     const point = layout.release;
-    if (round.snapshot().phase !== 'live' || brute || !navigation.isWalkable(point)) return false;
+    if (!isLive() || brute || !navigation.isWalkable(point)) return false;
     if ([...players.values()].some(player => distance(player.position, point) < 1.8)) return false;
     brute = { ...point, yaw: Math.PI, mode: 'searching' };
     revision++;
@@ -45,7 +87,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
   }
 
   function queueAction(id, action) {
-    if (round.snapshot().phase !== 'live' || respawning.has(id) || !players.has(id)) return false;
+    if (!isLive() || respawning.has(id) || !players.has(id)) return false;
     actions.set(id, action);
     return true;
   }
@@ -53,19 +95,23 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
   function remove(id) {
     const player = players.get(id);
     if (player && treasure.drop(id, player.position)) revision++;
+    if (cold) revision++;
+    cold?.remove(id);
+    collapsed.delete(id);
     respawning.delete(id);
     protectedUntil.delete(id);
     contact.delete(id);
     actions.delete(id);
   }
 
-  function returnHunters(tick) {
+  function returnHunters() {
     for (const [id, deadline] of respawning) {
       if (tick < deadline) continue;
       respawning.delete(id);
       const player = players.get(id);
       if (!player) continue;
       resetPlayer(player);
+      if (collapsed.delete(id)) cold?.restore(id);
       protectedUntil.set(id, tick + Math.ceil(layout.graceSeconds * tickHz));
       revision++;
     }
@@ -75,7 +121,10 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     // Use stable player order for simultaneous attempts at the single piece of treasure.
     for (const [id, { position }] of players) {
       const action = actions.get(id);
-      if (action === 'interact' && treasure.snapshot().mode === 'ground' && treasure.pickUp(id, position)) revision++;
+      if (action === 'interact') {
+        const pickedUp = treasure.snapshot().mode === 'ground' && treasure.pickUp(id, position);
+        if (pickedUp || cold?.tryLight(id, activePlayers())) revision++;
+      }
       if (action === 'drop-treasure' && treasure.drop(id, position)) revision++;
     }
     actions.clear();
@@ -101,7 +150,7 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     return nearest;
   }
 
-  function moveBrute(tick) {
+  function moveBrute() {
     let closest = null;
     let sightDistance = layout.sightRange;
     for (const [id, player] of players) {
@@ -114,10 +163,12 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     }
     if (closest) memory = { point: { ...closest }, expires: tick + Math.ceil(layout.memorySeconds * tickHz) };
     if (memory && tick > memory.expires) memory = null;
-    const target = closest ?? memory?.point ?? layout.treasure;
+    const fire = cold?.snapshot().fire;
+    const beacon = fire?.beacon ? fire : null;
+    const target = closest ?? alert?.point ?? beacon ?? memory?.point ?? layout.treasure;
     const goal = navigableTarget(target);
     const destination = goal && navigation.nextWaypoint(brute, goal);
-    brute.mode = closest ? 'hunting' : 'searching';
+    brute.mode = closest ? 'hunting' : alert ? 'alarm' : beacon ? 'fire' : 'searching';
     if (!destination) return;
     const range = distance(brute, destination);
     if (range < 1e-8) return;
@@ -126,7 +177,13 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
     Object.assign(brute, advancePosition(brute, { strafe: 0, forward: 1, yaw }, level, bruteTuning, seconds));
   }
 
-  function catchHunters(tick) {
+  function downHunter(id, position) {
+    treasure.drop(id, position);
+    respawning.set(id, tick + Math.ceil(layout.respawnSeconds * tickHz));
+    revision++;
+  }
+
+  function catchHunters() {
     for (const [id, { position }] of players) {
       if (respawning.has(id) || (protectedUntil.get(id) ?? 0) > tick ||
           distance(brute, position) > layout.catchRadius || !sight.canSee(brute, position)) {
@@ -140,21 +197,52 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
       }
       contact.delete(id);
       if (!round.recordCatch()) continue;
-      treasure.drop(id, position);
-      respawning.set(id, tick + Math.ceil(layout.respawnSeconds * tickHz));
+      downHunter(id, position);
+    }
+  }
+
+  function updateCold() {
+    if (!cold) return;
+    const fire = cold.snapshot().fire;
+    for (const id of cold.step(activePlayers())) {
+      const player = players.get(id);
+      if (!player || respawning.has(id)) continue;
+      collapsed.add(id);
+      contact.delete(id);
+      downHunter(id, player.position);
+    }
+    const changed = cold.snapshot().fire;
+    if (changed.mode !== fire.mode || changed.beacon !== fire.beacon) revision++;
+  }
+
+  function updateTraps() {
+    if (alert && tick >= alert.expires) {
+      alert = null;
+      revision++;
+    }
+    if (!traps) return;
+    for (const event of traps.step(activePlayers())) {
+      if (event.kind === 'alarm') {
+        const hunter = players.get(event.playerId);
+        alert = { point: { ...(hunter?.position ?? event) }, expires: tick + Math.ceil(8 * tickHz) };
+      }
       revision++;
     }
   }
 
-  function step(tick) {
+  function step(nextTick) {
+    tick = nextTick;
+    if (setupUntil !== null && tick >= setupUntil) begin();
     // Finish pending respawns even if another hunter just ended the round.
-    returnHunters(tick);
-    if (round.snapshot().phase !== 'live') return;
+    returnHunters();
+    if (!isLive()) return;
     applyActions();
+    updateTraps();
     if (brute) {
-      moveBrute(tick);
-      catchHunters(tick);
+      moveBrute();
+      catchHunters();
     }
+    updateCold();
     for (const [id, { position }] of players) {
       if (!respawning.has(id) && treasure.bank(id, position)) {
         round.recordBank();
@@ -174,7 +262,9 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
       treasureState.z = carrier.position.z;
     }
     return {
-      round: round.snapshot(),
+      round: setupUntil !== null
+        ? { ...round.snapshot(), phase: 'setup', ticksRemaining: Math.max(0, setupUntil - tick) }
+        : round.snapshot(),
       treasure: treasureState,
       brute: brute ? { ...brute } : null,
       exit: { ...layout.exit },
@@ -182,9 +272,16 @@ export function createChase(level, tuning, layout, players, resetPlayer) {
       respawning: [...respawning.keys()],
       tickHz,
       revision,
+      ...(cold ? { cold: { ...cold.snapshot(), collapsed: [...collapsed] } } : {}),
+      ...(traps ? { traps: traps.snapshot(), trapZones: layout.trapZones } : {}),
+      ...(alert ? { alert: { x: alert.point.x, z: alert.point.z } } : {}),
     };
   }
 
-  return { start, release, queueAction, remove, step, snapshot, canMove: id => !respawning.has(id),
-    isLive: () => round.snapshot().phase === 'live' };
+  const speedFactor = id => isLive() ? (traps?.speedFactor(id) ?? 1) : 1;
+  return {
+    start, begin, release, placeTrap, queueAction, remove, step, snapshot, speedFactor,
+    canMove: id => setupUntil === null && !respawning.has(id),
+    joiningLocked: () => round.snapshot().phase === 'live',
+  };
 }

@@ -3,6 +3,7 @@ import { advancePosition } from '../shared/movement.js';
 import { createFrameMonitor } from './frame-monitor.js';
 import { chaseCue, createChaseInput } from './chase-input.js';
 import { createChaseScene } from './chase-scene.js';
+import { coldCue, createColdEffects } from './cold-effects.js';
 
 const headDirection = new THREE.Vector3();
 const headRotation = new THREE.Quaternion();
@@ -28,6 +29,12 @@ function makeLevel(scene, level) {
   box(width, 1.8, 0.15, x, 0.9, maxZ + 0.075, wallMaterial);
   box(0.15, 1.8, depth, minX - 0.075, 0.9, z, wallMaterial);
   box(0.15, 1.8, depth, maxX + 0.075, 0.9, z, wallMaterial);
+  const snow = new THREE.MeshLambertMaterial({ color: 0x71919d });
+  for (const zone of level.outdoors ?? []) {
+    box(zone.maxX - zone.minX, 0.015, zone.maxZ - zone.minZ,
+      (zone.minX + zone.maxX) / 2, -0.005, (zone.minZ + zone.maxZ) / 2, snow);
+  }
+  if (!level.outdoors?.length) snow.dispose();
   for (const item of level.obstacles) {
     box(item.width, item.height, item.depth, item.x, item.height / 2, item.z, wallMaterial);
   }
@@ -63,6 +70,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   camera.position.y = 1.65;
   rig.add(camera);
   const chaseScene = createChaseScene(scene, camera, id);
+  const coldEffects = createColdEffects(THREE, scene);
   const chaseInput = createChaseInput({ onInteract, onDrop });
   const geometry = new THREE.CapsuleGeometry(0.3, 1.1, 3, 8);
   const material = new THREE.MeshLambertMaterial({ color: 0xe1ad63 });
@@ -80,6 +88,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   let frameMonitor = null;
   let roundId = 0;
   let caught = false;
+  let preparing = false;
   let teleport = null;
   let revealAt = 0;
   let cue = '';
@@ -110,7 +119,22 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
   function receive(snapshot) {
     const chase = snapshot.chase;
     chaseScene.update(chase);
-    const text = chase ? chaseCue(chase, id) : '';
+    coldEffects.update(chase ?? null);
+    preparing = chase?.round.phase === 'setup';
+    let text = chase ? chaseCue(chase, id) : '';
+    if (preparing) text = 'The Dungeon Master is placing traps.';
+    else if (chase?.cold?.collapsed?.includes(id)) text = 'Collapsed from cold. Returning to entry…';
+    else if (chase?.cold && chase.round.phase === 'live' && !chase.respawning.includes(id)) {
+      const own = snapshot.players.find(player => player.id === id);
+      const { treasure, cold } = chase;
+      let action = coldCue(chase, id);
+      if (treasure.carrierId === id) action = 'Carry the gem to the cyan exit.';
+      if (treasure.mode === 'ground' && own && Math.hypot(own.x - treasure.x, own.z - treasure.z) <= 1.25) {
+        action = 'Pull the trigger or press E to take the gem.';
+      }
+      const heat = cold.heat[id];
+      text = Number.isFinite(heat) ? `Heat ${Math.round(heat)}% · ${action}` : action;
+    }
     chaseScene.setCue(session ? text : '');
     if (cue !== text) {
       cue = text;
@@ -201,7 +225,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     }
     if (position) {
       const input = controls(dt, frame);
-      const canWalk = !caught && !teleport;
+      const canWalk = !preparing && !caught && !teleport;
       if (canWalk && time - lastSent >= 1000 / tuning.tickHz) {
         lastSent = time;
         onMove({ ...input, seq: ++seq });
@@ -210,7 +234,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       if (canWalk) {
         position = advancePosition(position, {
           ...input, strafe: input.strafe / magnitude, forward: input.forward / magnitude,
-        }, level, tuning, dt);
+        }, level, tuning, dt * (target.speedFactor ?? 1));
       }
       if (canWalk && (target.ackSeq !== lastAck || Math.hypot(position.x - target.x, position.z - target.z) > 0.35)) {
         lastAck = target.ackSeq;
@@ -229,6 +253,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
     }
     const blackout = caught || teleport ? 1 : Math.max(0, Math.min(1, 1 - (time - revealAt) / 180));
     chaseScene.frame(time, dt, revealAt || caught ? blackout : 0);
+    coldEffects.frame(time);
     renderer.render(scene, camera);
     trackFrame(time);
   });
@@ -283,6 +308,7 @@ export function createHunterView(container, level, tuning, id, { onMove, onStats
       observer.disconnect();
       renderer.setAnimationLoop(null);
       chaseInput.destroy();
+      coldEffects.dispose();
       void session?.end().catch(() => {});
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);

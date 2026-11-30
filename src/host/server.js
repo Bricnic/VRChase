@@ -9,6 +9,7 @@ import { FIRST_CHASE_LAYOUT } from '../shared/chase-layout.js';
 import { GRAYBOX_LEVEL, loadLevel } from '../shared/level.js';
 import { validateTuning } from '../shared/tuning.js';
 import { attachSessions } from './session.js';
+import { scenario } from './scenarios.js';
 
 const defaultDist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -82,7 +83,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const tls = VR_TLS_CERT ? { cert: await readFile(VR_TLS_CERT), key: await readFile(VR_TLS_KEY) } : undefined;
   const port = Number(VR_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('VR_PORT must be a valid port.');
-  const server = createGameServer({ tls });
+  const server = createGameServer({ tls, ...scenario(process.env.VR_LEVEL) });
   server.listen(port, VR_HOST, () => {
     console.log(`VR Chase listening on ${tls ? 'https' : 'http'}://${VR_HOST}:${port}`);
   });

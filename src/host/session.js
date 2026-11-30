@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { isRecord, PROTOCOL_VERSION } from '../shared/protocol.js';
-import { createDelta } from '../shared/sync.js';
+import { createDelta, projectForHunter } from '../shared/sync.js';
 import { createRoomRegistry, isRoomCode } from './rooms.js';
 import { createWorld } from './world.js';
 
@@ -20,7 +20,10 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     room.base = snapshot;
     const message = { type: 'snapshot', snapshot: room.base };
     send(room.host.socket, message);
-    for (const client of room.hunters.values()) send(client.socket, message);
+    if (room.hunters.size) {
+      const visible = projectForHunter(message);
+      for (const client of room.hunters.values()) send(client.socket, visible);
+    }
   }
 
   function closeRoom(room) {
@@ -71,7 +74,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     }
     const normalized = typeof code === 'string' ? code.trim().toUpperCase() : '';
     const room = rooms.get(normalized);
-    if (room?.world.chase?.isLive() && directory.lookup(normalized)) {
+    if (room?.world.chase?.joiningLocked() && directory.lookup(normalized)) {
       send(client.socket, { type: 'error', reason: 'in-progress' });
       return;
     }
@@ -98,7 +101,8 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
     publishFull(room);
   }
 
-  function chaseCommand(client, type) {
+  function chaseCommand(client, message) {
+    const { type } = message;
     const room = client.room;
     const chase = room?.world.chase;
     if (!chase) return;
@@ -107,14 +111,31 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       return;
     }
     if (room.host !== client) return;
-    if (type === 'start-round' ? chase.start() : chase.release()) {
+    let ok;
+    let reason;
+    switch (type) {
+      case 'start-round':
+        ok = chase.start();
+        reason = 'Wait for a hunter to join and for any active round to finish.';
+        break;
+      case 'begin-chase':
+        ok = chase.begin();
+        reason = 'The chase can only begin during trap setup.';
+        break;
+      case 'release-brute':
+        ok = chase.release();
+        reason = 'Release the brute during a live round when the release point is clear.';
+        break;
+      case 'place-trap':
+        ok = chase.placeTrap(message.kind, { x: message.x, z: message.z });
+        reason = 'Choose a clear spot in a marked trap zone. Each type can be placed once per round.';
+        break;
+    }
+    if (ok) {
       publishFull(room);
       return;
     }
-    const message = type === 'start-round'
-      ? 'Wait for a hunter to join and for any active round to finish.'
-      : 'Release the brute during a live round when the release point is clear.';
-    send(client.socket, { type: 'game-notice', message });
+    if (reason) send(client.socket, { type: 'game-notice', message: reason });
   }
 
   function signal(client, message) {
@@ -149,15 +170,20 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
         case 'leave': detach(client); break;
         case 'move': room?.world.queueMove(client.id, message); break;
         case 'start-round':
+        case 'begin-chase':
+        case 'place-trap':
         case 'release-brute':
         case 'interact':
-        case 'drop-treasure': chaseCommand(client, message.type); break;
+        case 'drop-treasure': chaseCommand(client, message); break;
         case 'signal': signal(client, message); break;
         case 'fast-path':
           if (room?.hunters.has(client.id)) client.fastPath = message.active === true;
           break;
         case 'resync':
-          if (room) send(socket, { type: 'snapshot', snapshot: room.base });
+          if (room) {
+            const snapshot = { type: 'snapshot', snapshot: room.base };
+            send(socket, room.host === client ? snapshot : projectForHunter(snapshot));
+          }
           break;
       }
     });
@@ -177,8 +203,9 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       }
       const delta = createDelta(room.base, snapshot);
       send(room.host.socket, delta, true);
+      const visible = projectForHunter(delta);
       for (const hunter of room.hunters.values()) {
-        if (!hunter.fastPath) send(hunter.socket, delta, true);
+        if (!hunter.fastPath) send(hunter.socket, visible, true);
       }
     }
   }

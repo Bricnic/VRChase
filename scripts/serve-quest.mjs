@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGameServer } from '../src/host/server.js';
+import { scenario } from '../src/host/scenarios.js';
 
 const [address, portArgument = '4173'] = process.argv.slice(2);
 const port = Number(portArgument);
@@ -57,7 +58,7 @@ if (!tls) {
   if (!tls) throw new Error('Unable to load the development certificate.');
 }
 
-const server = createGameServer({ tls });
+const server = createGameServer({ tls, ...scenario(process.env.VR_LEVEL) });
 server.listen(port, address, () => {
   console.log(`Open https://${address}:${port} on desktop and Quest. Press Ctrl+C to stop.`);
 });

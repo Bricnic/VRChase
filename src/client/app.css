@@ -24,6 +24,8 @@ body { margin: 0; min-height: 100dvh; }
 #metrics { font-size: .875rem; color: #b9d0d6; }
 #chase-cue { width: 100%; margin: 0; color: #edfaff; }
 #chase-cue:empty { display: none; }
+#arena-label { margin: .65rem 0; color: #d2e9ef; font-weight: 650; }
+#arena-label:empty { display: none; }
 #session-tools, #view { display: none; }
 body:not([data-role=idle]) #session-tools { display: flex; }
 body:not([data-role=idle]) #view { display: block; height: clamp(18rem, 58vh, 45rem); }

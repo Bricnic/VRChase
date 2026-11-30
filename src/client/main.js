@@ -1,9 +1,10 @@
 import { PROTOCOL_VERSION } from '../shared/protocol.js';
-import { createSnapshotReceiver } from '../shared/sync.js';
+import { createSnapshotReceiver, projectForHunter } from '../shared/sync.js';
 import { createMapView } from './map-view.js';
 import { mountLobby } from './lobby.js';
 import { createPeerBridge } from './peer.js';
 import { mountChaseControls } from './chase-controls.js';
+import { mountMineControls } from './mine-controls.js';
 import './app.css';
 
 const lobbyElement = document.querySelector('#lobby');
@@ -17,6 +18,9 @@ metrics.id = 'metrics';
 const cue = document.createElement('p');
 cue.id = 'chase-cue';
 const chaseControlsElement = document.createElement('div');
+const mineControlsElement = document.createElement('div');
+const arenaLabel = document.createElement('p');
+arenaLabel.id = 'arena-label';
 toolbar.append(leaveButton, metrics, cue);
 let view;
 let worldMessage;
@@ -48,7 +52,7 @@ const lobby = mountLobby(lobbyElement, {
     }
   },
 });
-lobbyElement.append(toolbar, chaseControlsElement);
+lobbyElement.append(toolbar, arenaLabel, chaseControlsElement, mineControlsElement);
 
 function update(connecting = false, message = '') {
   document.body.dataset.role = role;
@@ -86,6 +90,7 @@ function clearRoom(message = '') {
   delete metrics.dataset.transport;
   metrics.textContent = '';
   cue.textContent = '';
+  arenaLabel.textContent = '';
   update(false, message);
 }
 
@@ -106,6 +111,7 @@ function handleMessage(message) {
   switch (message.type) {
     case 'joined': {
       role = message.role;
+      arenaLabel.textContent = message.level.name;
       currentCode = message.code;
       const receiver = createSnapshotReceiver();
       worldMessage = receiver;
@@ -118,18 +124,38 @@ function handleMessage(message) {
         },
       });
       if (role === 'host') {
-        const map = createMapView(viewElement, message.level);
+        let trapKind = null;
+        const map = createMapView(viewElement, message.level, {
+          onPoint(point) {
+            if (trapKind) send({ type: 'place-trap', kind: trapKind, ...point });
+          },
+        });
         const chase = mountChaseControls(chaseControlsElement, {
           onStart: () => send({ type: 'start-round' }),
           onSpawn: () => send({ type: 'release-brute' }),
         });
+        const mine = mountMineControls(mineControlsElement, {
+          onBegin: () => send({ type: 'begin-chase' }),
+          onTrapKind(kind) {
+            trapKind = kind;
+            map.setTrapKind(kind);
+          },
+        });
         view = {
           render(snapshot) {
+            const state = snapshot.chase;
+            const canPlace = state?.round.phase === 'setup' || state?.round.phase === 'live';
+            if (trapKind && (!canPlace || state?.traps?.some(trap => trap.kind === trapKind))) {
+              trapKind = null;
+              map.setTrapKind(null);
+            }
             map.render(snapshot);
             chase.update(snapshot);
+            mine.update(snapshot);
           },
           destroy() {
             chase.destroy();
+            mine.destroy();
             map.destroy();
           },
         };
@@ -167,7 +193,7 @@ function handleMessage(message) {
     }
     case 'snapshot': receiveState(message); break;
     case 'delta':
-      if (role === 'host') bridge?.broadcast(message);
+      if (role === 'host') bridge?.broadcast(projectForHunter(message));
       receiveState(message);
       break;
     case 'signal': void bridge?.receiveSignal(message); break;

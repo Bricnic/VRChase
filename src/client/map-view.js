@@ -46,7 +46,7 @@ function sanitizePlayers(players) {
  * @param {object} level Level data with bounds, obstacles, and spawns.
  * @returns {{render(snapshot?: {tick?: number, players?: Array}): void, destroy(): void}}
  */
-export function createMapView(container, level) {
+export function createMapView(container, level, { onPoint } = {}) {
   if (!container || typeof container.appendChild !== 'function') {
     throw new TypeError('createMapView requires a DOM container element');
   }
@@ -81,6 +81,7 @@ export function createMapView(container, level) {
   let cssH = 150;
   let players = [];
   let chase = null;
+  let trapKind = null;
   let lastTick = Number.NEGATIVE_INFINITY;
   let destroyed = false;
   let observer = null;
@@ -223,7 +224,34 @@ export function createMapView(container, level) {
     if (brute) {
       ctx.beginPath();
       ctx.arc(v.x(brute.x), v.y(brute.z), 9, 0, Math.PI * 2);
-      ctx.fillStyle = brute.mode === 'hunting' ? '#ee8269' : '#b6d2df';
+      const colors = { hunting: '#ee8269', fire: '#f5a34a', alarm: '#eeb9ee' };
+      ctx.fillStyle = colors[brute.mode] ?? '#b6d2df';
+      ctx.fill();
+    }
+  }
+
+  function drawMine(v) {
+    if (!chase?.cold || chase.round.phase === 'lobby') return;
+    if (trapKind) {
+      ctx.fillStyle = 'rgba(255, 198, 120, 0.12)';
+      for (const zone of chase.trapZones ?? []) {
+        ctx.fillRect(v.x(zone.minX), v.y(zone.minZ), (zone.maxX - zone.minX) * v.scale,
+          (zone.maxZ - zone.minZ) * v.scale);
+      }
+    }
+    const { fire } = chase.cold;
+    ctx.beginPath();
+    ctx.arc(v.x(fire.x), v.y(fire.z), fire.mode === 'lit' ? 9 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = fire.mode === 'lit' ? '#ffac58' : '#92b7bd';
+    ctx.fill();
+    for (const trap of chase.traps ?? []) {
+      const size = 6;
+      ctx.beginPath();
+      ctx.moveTo(v.x(trap.x), v.y(trap.z) - size);
+      ctx.lineTo(v.x(trap.x) + size, v.y(trap.z) + size);
+      ctx.lineTo(v.x(trap.x) - size, v.y(trap.z) + size);
+      ctx.closePath();
+      ctx.fillStyle = trap.spent ? '#728593' : trap.kind === 'alarm' ? '#eeb9ee' : '#e4ae62';
       ctx.fill();
     }
   }
@@ -248,6 +276,7 @@ export function createMapView(container, level) {
     ctx.stroke();
     drawObstacles(v);
     drawSpawns(v);
+    drawMine(v);
     drawPlayers(v);
     drawChase(v);
   }
@@ -271,9 +300,28 @@ export function createMapView(container, level) {
     draw();
   }
 
+  function clickMap(event) {
+    if (!trapKind || !onPoint) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const v = view();
+    const x = bounds.minX + ((event.clientX - rect.left) * cssW / rect.width - v.floor.x) / v.scale;
+    const z = bounds.minZ + ((event.clientY - rect.top) * cssH / rect.height - v.floor.y) / v.scale;
+    if (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ) onPoint({ x, z });
+  }
+
+  if (onPoint) canvas.addEventListener('click', clickMap);
+
+  function setTrapKind(kind) {
+    trapKind = kind;
+    if (canvas.style) canvas.style.cursor = kind ? 'crosshair' : '';
+    draw();
+  }
+
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (onPoint) canvas.removeEventListener('click', clickMap);
     if (observer && typeof observer.disconnect === 'function') observer.disconnect();
     observer = null;
     const win = globalThis.window;
@@ -311,5 +359,5 @@ export function createMapView(container, level) {
     }
   }
 
-  return { render, destroy };
+  return { render, setTrapKind, destroy };
 }
