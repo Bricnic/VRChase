@@ -1,8 +1,8 @@
 import './chase-controls.css';
+import { MIN_HUNTERS } from '../shared/chase-layout.js';
 
 const PHASES = new Set(['lobby', 'live', 'results']);
 const DEFAULT_TICK_HZ = 20;
-const REQUIRED_HUNTERS = 2;
 
 function getDocument(container) {
   if (container?.ownerDocument) return container.ownerDocument;
@@ -125,7 +125,7 @@ export function mountChaseControls(container, handlers = {}) {
       ? round.id
       : null;
 
-    const canStart = (phase === 'lobby' || phase === 'results') && hunterCount >= REQUIRED_HUNTERS;
+    const canStart = (phase === 'lobby' || phase === 'results') && hunterCount >= MIN_HUNTERS;
     const canSpawn = phase === 'live' && !spawned;
 
     root.setAttribute('data-phase', phase);
@@ -144,7 +144,7 @@ export function mountChaseControls(container, handlers = {}) {
     if (phase === 'lobby') {
       resultEl.textContent = canStart
         ? 'Ready to start.'
-        : `Waiting for hunters (${hunterCount}/${REQUIRED_HUNTERS} connected).`;
+        : 'Waiting for a hunter.';
     } else if (phase === 'live') {
       const prefix = roundId !== null ? `Round ${roundId} live.` : 'Round live.';
       const detail = spawned ? 'Brute released.' : 'Brute waiting to release.';

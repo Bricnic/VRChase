@@ -1,3 +1,5 @@
+export const MIN_HUNTERS = 1;
+
 export const FIRST_CHASE_LAYOUT = Object.freeze({
   treasure: Object.freeze({ x: 0, z: -5.5 }),
   exit: Object.freeze({ x: 0, z: 7, radius: 1.6 }),

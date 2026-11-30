@@ -105,10 +105,10 @@ test('M1 host owns start and release, then both hunters receive the same banked 
   await Promise.all([desktop.byType('hello'), first.byType('hello'), second.byType('hello')]);
   desktop.send({ type: 'host' });
   const { code } = await desktop.byType('joined');
-  first.send({ type: 'join', code });
-  const hunter = await first.byType('joined');
   desktop.send({ type: 'start-round' });
   await desktop.byType('game-notice');
+  first.send({ type: 'join', code });
+  const hunter = await first.byType('joined');
   second.send({ type: 'join', code });
   await second.byType('joined');
   const getChase = (client, predicate) => client.next(message =>
@@ -131,4 +131,11 @@ test('M1 host owns start and release, then both hunters receive the same banked 
   assert.equal(round.winner, 'hunters');
   assert.equal(round.banked, 1);
   assert.deepEqual(results.map(result => result.snapshot.chase.round), [round, round, round]);
+
+  second.send({ type: 'leave' });
+  await desktop.next(message => message.type === 'snapshot' && message.snapshot.chase.round.phase === 'results' &&
+    message.snapshot.players.length === 1);
+  desktop.send({ type: 'start-round' });
+  const solo = await getChase(first, chase => chase.round.phase === 'live' && chase.round.id === 2);
+  assert.equal(solo.snapshot.players.length, 1);
 });

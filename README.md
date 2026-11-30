@@ -1,6 +1,6 @@
 # VR Chase
 
-A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. The M1 graybox supports a first chase with two hunters, one brute, one treasure, and an extraction zone.
+A desktop Dungeon Master hosts an authoritative world that hunters enter in VR. The M1 graybox supports a first chase with one or more hunters, one brute, one treasure, and an extraction zone.
 
 ## Run on desktop
 
@@ -17,7 +17,7 @@ Open `http://localhost:4173` in two tabs. In the first, select **Host game**. Jo
 
 ## M1 manual Quest 2 test
 
-Use the LAN setup below. Open the room on a desktop and join as two hunters. Use two headsets for the milestone playtest. A desktop hunter can fill the second slot for a one-headset smoke test.
+Use the LAN setup below. Open the room on a desktop and join as a hunter. One hunter is enough to start or replay the round. Add another hunter on a headset or in a desktop tab to check multiplayer behavior.
 
 1. Start a round on the Dungeon Master map. Find the amber chest, then pull the VR trigger within reach of the gem. In a desktop hunter preview, press **E**. Confirm the other hunter cannot take the same treasure.
 2. Release the brute from the Dungeon Master controls. Watch it pursue a hunter and route around obstacles. Let it catch the carrier once. Check that the gem drops at the catch location, the hunter briefly loses movement, and the respawn does not rotate the view.

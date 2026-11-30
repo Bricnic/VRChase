@@ -112,7 +112,7 @@ export function attachSessions(sockets, { level, tuning, chaseLayout }) {
       return;
     }
     const message = type === 'start-round'
-      ? 'Wait for two hunters and for any active round to finish.'
+      ? 'Wait for a hunter to join and for any active round to finish.'
       : 'Release the brute during a live round when the release point is clear.';
     send(client.socket, { type: 'game-notice', message });
   }

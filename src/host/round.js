@@ -1,4 +1,6 @@
-export function createRound({ durationTicks, minHunters = 2 } = {}) {
+import { MIN_HUNTERS } from '../shared/chase-layout.js';
+
+export function createRound({ durationTicks, minHunters = MIN_HUNTERS } = {}) {
   if (!Number.isSafeInteger(durationTicks) || durationTicks < 1) {
     throw new RangeError('durationTicks must be an integer >= 1');
   }

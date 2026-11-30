@@ -19,8 +19,8 @@ const layout = {
 
 function setup(arena = level, config = layout) {
   const world = createWorld(arena, DEFAULT_TUNING, config);
-  assert.equal(world.addPlayer('a'), true);
   assert.equal(world.chase.start(), false);
+  assert.equal(world.addPlayer('a'), true);
   assert.equal(world.addPlayer('b'), true);
   assert.equal(world.chase.start(), true);
   return world;

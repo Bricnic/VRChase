@@ -10,7 +10,10 @@ assert.ok(
   controlsSrc.includes('./chase-controls.css'),
   'chase-controls.js must import chase-controls.css for Vite',
 );
-const stripped = controlsSrc.replace(/^\s*import\s+['"]\.\/chase-controls\.css['"];?\s*$/m, '');
+const layoutSpecifier = '../shared/chase-layout.js';
+const stripped = controlsSrc
+  .replace(/^\s*import\s+['"]\.\/chase-controls\.css['"];?\s*$/m, '')
+  .replace(layoutSpecifier, new URL(layoutSpecifier, controlsUrl).href);
 assert.ok(!stripped.includes('chase-controls.css'), 'test loader must strip the CSS import');
 const { mountChaseControls } = await import(`data:text/javascript,${encodeURIComponent(stripped)}`);
 
@@ -165,15 +168,15 @@ describe('chase-controls contract', () => {
     assert.equal(spawn.textContent, 'Release brute');
   });
 
-  it('enables start in lobby only with two connected hunters', () => {
+  it('enables start in lobby with one connected hunter', () => {
     const { api, calls, q } = mount();
-    api.update(snap({ phase: 'lobby', hunterCount: 1 }));
+    api.update(snap({ phase: 'lobby', hunterCount: 0 }));
     assert.equal(q('.chase-controls__start').disabled, true);
     q('.chase-controls__start').click();
     assert.equal(calls.start, 0);
-    assert.match(q('.chase-controls__result').textContent, /waiting for hunters/i);
+    assert.match(q('.chase-controls__result').textContent, /waiting for a hunter/i);
 
-    api.update(snap({ phase: 'lobby', hunterCount: 2 }));
+    api.update(snap({ phase: 'lobby', hunterCount: 1 }));
     assert.equal(q('.chase-controls__start').disabled, false);
     assert.match(q('.chase-controls__result').textContent, /ready to start/i);
     q('.chase-controls__start').click();
@@ -182,14 +185,14 @@ describe('chase-controls contract', () => {
 
   it('shows play-again in results gated on hunter count', () => {
     const { api, calls, q } = mount();
-    api.update(snap({ phase: 'results', hunterCount: 2, winner: 'hunters', reason: 'banked', banked: 1, catches: 2 }));
+    api.update(snap({ phase: 'results', hunterCount: 1, winner: 'hunters', reason: 'banked', banked: 1, catches: 2 }));
     const start = q('.chase-controls__start');
     assert.equal(start.textContent, 'Play again');
     assert.equal(start.disabled, false);
     start.click();
     assert.equal(calls.start, 1);
 
-    api.update(snap({ phase: 'results', hunterCount: 1, winner: 'dm', reason: 'timeout' }));
+    api.update(snap({ phase: 'results', hunterCount: 0, winner: 'dm', reason: 'timeout' }));
     assert.equal(q('.chase-controls__start').textContent, 'Play again');
     assert.equal(q('.chase-controls__start').disabled, true);
   });

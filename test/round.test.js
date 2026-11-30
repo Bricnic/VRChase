@@ -78,9 +78,9 @@ test('starting again from results resets values and increments the round id', ()
   assert.equal(round.start(2), true);
   assert.equal(round.recordCatch(), true);
   assert.equal(round.recordBank(), true);
-  assert.equal(round.start(1), false);
+  assert.equal(round.start(0), false);
   assert.equal(round.snapshot().id, 1);
-  assert.equal(round.start(2), true);
+  assert.equal(round.start(1), true);
   assert.deepEqual(round.snapshot(), {
     id: 2, phase: 'live', ticksRemaining: 2, banked: 0, catches: 0, winner: null, reason: null,
   });
